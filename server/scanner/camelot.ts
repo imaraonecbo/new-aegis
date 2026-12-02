@@ -36,7 +36,9 @@ export async function getCamelotQuote(
   amountIn: bigint,
 ): Promise&lt;CamelotQuote&gt; {
   try {
-    if (amountIn &lt;= 0n) throw new Error('Input amount must be positive');
+    if (!(amountIn &gt; 0n)) {
+      throw new Error('Input amount must be positive');
+    }
     const client = getPublicClient();
     const data = encodeFunctionData({
       abi: CAMELOT_QUOTER_ABI,
@@ -44,14 +46,18 @@ export async function getCamelotQuote(
       args: [tokenIn, tokenOut, amountIn, 0n],
     });
     const response = await client.call({ to: CAMELOT_V3_QUOTER, data });
-    if (!response.data) throw new Error('Camelot Quoter returned empty call data');
+    if (!response.data) {
+      throw new Error('Camelot Quoter returned empty call data');
+    }
     const decoded = decodeFunctionResult({
       abi: CAMELOT_QUOTER_ABI,
       functionName: 'quoteExactInputSingle',
       data: response.data,
     }) as readonly [bigint, number];
     const [amountOut, fee] = decoded;
-    if (amountOut &lt;= 0n) throw new Error('Camelot returned zero output; pair may have no usable liquidity');
+    if (!(amountOut &gt; 0n)) {
+      throw new Error('Camelot returned zero output; pair may have no usable liquidity');
+    }
     return { venue: 'Camelot', amountOut, fee };
   } catch (error: any) {
     return {
