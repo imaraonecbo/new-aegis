@@ -2,6 +2,7 @@ import { decodeFunctionResult, encodeFunctionData, type Address } from 'viem';
 import { getPublicClient } from '../chain/client';
 
 // Official Camelot Algebra V1.9 Quoter on Arbitrum One (chainId 42161).
+// This module performs eth_call only and has no signer.
 // Source: https://docs.camelot.exchange/contracts/arbitrum/one-mainnet/
 const CAMELOT_V3_QUOTER = '0x0Fc73040b26E9bC8514fA028D998E73A254Fa76E' as const;
 
@@ -34,9 +35,9 @@ export async function getCamelotQuote(
   tokenIn: Address,
   tokenOut: Address,
   amountIn: bigint,
-): Promise&lt;CamelotQuote&gt; {
+) {
   try {
-    if (!(amountIn &gt; 0n)) {
+    if (!amountIn) {
       throw new Error('Input amount must be positive');
     }
     const client = getPublicClient();
@@ -53,9 +54,10 @@ export async function getCamelotQuote(
       abi: CAMELOT_QUOTER_ABI,
       functionName: 'quoteExactInputSingle',
       data: response.data,
-    }) as readonly [bigint, number];
-    const [amountOut, fee] = decoded;
-    if (!(amountOut &gt; 0n)) {
+    });
+    const amountOut = decoded[0];
+    const fee = Number(decoded[1]);
+    if (!amountOut) {
       throw new Error('Camelot returned zero output; pair may have no usable liquidity');
     }
     return { venue: 'Camelot', amountOut, fee };
