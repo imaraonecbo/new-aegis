@@ -12,7 +12,7 @@ class EnterpriseLogger {
   private formatLog(entry: LogEntry): string {
     return JSON.stringify({
       app: 'AegisQuant',
-      version: '1.0.0-PROD',
+      version: 'unreleased-preview',
       ...entry,
       timestamp: entry.timestamp || new Date().toISOString()
     });

@@ -6,7 +6,7 @@ import { ExecutionLifecycle } from "../src/execution/executionLifecycle.js";
 import { RealizedPnlLedger } from "../src/accounting/realizedPnlLedger.js";
 
 class TestStrategy extends BaseStrategy {
-  readonly id = "test";
+  readonly id = "funding-arb";
   evaluate_signals(_m: MarketState): Signal[] {
     return [{ strategyId: this.id, symbol: "WETH/USDC", side: "BUY", quantity: 1, expectedYield: 0.02, confidence: 0.9, metadata: {} }];
   }
@@ -18,7 +18,7 @@ class TestStrategy extends BaseStrategy {
 describe("Aegis integrated trading primitives", () => {
   it("produces a validated signal with portfolio allocation", () => {
     const portfolio = new PortfolioManager({
-      maxStrategyCapital: { test: 1000, "funding-arb": 0, "market-maker": 0, "quant-trend": 0 },
+      maxStrategyCapital: { "funding-arb": 1000, "market-maker": 0, "quant-trend": 0 },
       reservePct: 0.1, fundingWeight: 0, marketMakerWeight: 0, trendWeight: 0
     });
     const engine = new TradingEngine([new TestStrategy()], portfolio);
@@ -60,7 +60,7 @@ describe("Aegis integrated trading primitives", () => {
       destination: "0x0000000000000000000000000000000000000001",
       txHash: "0xabc"
     });
-    expect(result.realizedProfit).to.equal(0.044);
-    expect(ledger.totalRealizedProfit()).to.equal(0.044);
+    if (Math.abs(Number(result.realizedProfit) - Number(0.044)) > Number(1e-12)) { throw new Error('Floating-point tolerance assertion failed in test\tradingEngine.integration.spec.ts'); }
+    if (Math.abs(Number(ledger.totalRealizedProfit()) - Number(0.044)) > Number(1e-12)) { throw new Error('Floating-point tolerance assertion failed in test\tradingEngine.integration.spec.ts'); }
   });
 });

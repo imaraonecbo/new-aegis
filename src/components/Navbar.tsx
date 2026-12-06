@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { 
   ShieldCheck, 
   Layers, 
@@ -8,14 +8,11 @@ import {
   Code2, 
   Database, 
   Lock,
-  ChevronDown,
   User,
   Zap,
-  CheckCircle,
-  KeyRound,
   FileCheck2
 } from 'lucide-react';
-import { useAuth, UserRole } from '../context/AuthContext';
+import { useAuth } from '../context/AuthContext';
 
 interface NavbarProps {
   activeTab: string;
@@ -28,8 +25,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   setActiveTab,
   isEmergencyPaused
 }) => {
-  const { user, role, switchRole, logout } = useAuth();
-  const [showRoleDropdown, setShowRoleDropdown] = useState(false);
+  const { user, role, isAuthenticated } = useAuth();
 
   const navItems = [
     { id: 'overview', label: 'Treasury & Risk Overview', icon: Layers },
@@ -44,13 +40,6 @@ export const Navbar: React.FC<NavbarProps> = ({
     { id: 'docs', label: 'Security Architecture', icon: FileText },
   ];
 
-  const roles: { role: UserRole; title: string; desc: string }[] = [
-    { role: 'ADMIN', title: 'Admin / Principal Architect', desc: 'Full permissions: killswitch, profit routing, users' },
-    { role: 'RISK_MANAGER', title: 'Risk Manager / Quant Lead', desc: 'Can trip breakers, rebalance reserves, adjust risk' },
-    { role: 'OPERATOR', title: 'Execution Operator', desc: 'Can trigger trade simulations & pipeline traces' },
-    { role: 'AUDITOR', title: 'External Compliance Auditor', desc: 'Read-only access with cryptographic proof verification' },
-    { role: 'VIEWER', title: 'Institutional LP Viewer', desc: 'Telemetry viewing without execution privileges' }
-  ];
 
   return (
     <header className="bg-slate-950 border-b border-slate-800/80 sticky top-0 z-40">
@@ -68,72 +57,29 @@ export const Navbar: React.FC<NavbarProps> = ({
                   AEGIS<span className="text-cyan-400">QUANT</span>
                 </span>
                 <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 rounded bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 font-bold">
-                  PROD v1.0
+                  PREVIEW
                 </span>
               </div>
               <p className="text-[10px] text-slate-400 font-mono">Institutional DeFi Treasury & Algorithmic Risk Engine</p>
             </div>
           </div>
 
-          {/* Right Session / RBAC Controls */}
+          {/* Session status */}
           <div className="flex items-center gap-3">
-            {/* Killswitch status pill */}
             <div className={`hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-semibold ${
               isEmergencyPaused
                 ? 'bg-rose-500/10 text-rose-300 border border-rose-500/30 animate-pulse'
-                : 'bg-emerald-500/10 text-emerald-300 border border-emerald-500/20'
+                : 'bg-amber-500/10 text-amber-300 border border-amber-500/20'
             }`}>
-              <span className={`w-1.5 h-1.5 rounded-full ${isEmergencyPaused ? 'bg-rose-400' : 'bg-emerald-400'}`} />
-              <span>{isEmergencyPaused ? 'KILLSWITCH ACTIVE' : 'SYSTEM ARMED'}</span>
+              <span className={`w-1.5 h-1.5 rounded-full ${isEmergencyPaused ? 'bg-rose-400' : 'bg-amber-400'}`} />
+              <span>{isEmergencyPaused ? 'EMERGENCY PAUSED' : 'LIVE TRADING DISABLED'}</span>
             </div>
-
-            {/* RBAC Role Selector Dropdown */}
-            <div className="relative">
-              <button
-                onClick={() => setShowRoleDropdown(!showRoleDropdown)}
-                className="flex items-center gap-2 px-3 py-1.5 bg-slate-900 hover:bg-slate-800 border border-slate-700 rounded-xl text-xs text-slate-200 transition-colors shadow-sm"
-              >
-                <div className="w-2 h-2 rounded-full bg-cyan-400" />
-                <span className="font-mono font-bold text-cyan-300">{role}</span>
-                <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
-              </button>
-
-              {showRoleDropdown && (
-                <div className="absolute right-0 mt-2 w-72 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl p-2 z-50">
-                  <div className="px-3 py-2 border-b border-slate-800 mb-1">
-                    <div className="text-[11px] font-bold text-white flex items-center justify-between">
-                      <span>Switch RBAC Role (Testing)</span>
-                      <KeyRound className="w-3 h-3 text-cyan-400" />
-                    </div>
-                    <div className="text-[10px] text-slate-400 mt-0.5">
-                      Current User: {user?.email}
-                    </div>
-                  </div>
-
-                  <div className="space-y-1">
-                    {roles.map((r) => (
-                      <button
-                        key={r.role}
-                        onClick={() => {
-                          switchRole(r.role);
-                          setShowRoleDropdown(false);
-                        }}
-                        className={`w-full text-left p-2 rounded-lg text-xs transition-colors flex flex-col ${
-                          role === r.role
-                            ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/30'
-                            : 'hover:bg-slate-800 text-slate-300'
-                        }`}
-                      >
-                        <div className="font-bold flex items-center justify-between">
-                          <span>{r.title}</span>
-                          {role === r.role && <CheckCircle className="w-3 h-3 text-cyan-400" />}
-                        </div>
-                        <span className="text-[10px] text-slate-400 mt-0.5">{r.desc}</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
+            <div className="flex items-center gap-2 px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-xl text-xs text-slate-200">
+              <User className="w-3.5 h-3.5 text-cyan-400" />
+              <div>
+                <div className="font-mono font-bold text-cyan-300">{isAuthenticated ? role : 'SIGNED OUT'}</div>
+                <div className="text-[10px] text-slate-400">{user?.email ?? 'No active session'}</div>
+              </div>
             </div>
           </div>
         </div>

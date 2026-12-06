@@ -29,6 +29,18 @@ const solidityConfig = {
 };
 
 export default defineConfig({
+  // Hardhat 3 EDR needs a chain descriptor for Arbitrum fork-head historical calls.
+  // This test profile applies Cancun semantics to fork-head execution; it is not a
+  // complete historical ArbOS upgrade timeline for replaying old Arbitrum blocks.
+  chainDescriptors: {
+    "42161": {
+      name: "arbitrum-one",
+      chainType: "generic",
+      hardforkHistory: {
+        cancun: { blockNumber: 0 }
+      }
+    }
+  },
   plugins: [hardhatToolboxMochaEthers, hardhatVerify],
   test: { mocha: { timeout: 180_000 } },
   solidity: { profiles: { default: solidityConfig, production: solidityConfig } },

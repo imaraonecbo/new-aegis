@@ -1,4 +1,4 @@
-import {BaseStrategy,MarketState,Signal,FillEvent} from "../strategy/BaseStrategy";
+import {BaseStrategy,MarketState,Signal,FillEvent} from "../strategy/BaseStrategy.js";
 export type Regime="FUNDING_LOW_VOL"|"RANGE_LOW_VOL"|"HIGH_VOL_BREAKOUT"|"NEUTRAL";
 export type Allocation={strategyId:string;weight:number;capital:number};
 export type PortfolioConfig={maxStrategyCapital:Record<string,number>;reservePct:number;fundingWeight:number;marketMakerWeight:number;trendWeight:number};

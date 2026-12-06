@@ -43,9 +43,14 @@ export const StrategyBacktester: React.FC = () => {
         })
       });
       const data = await res.json();
+      if (!res.ok) {
+        setBacktestResult({ error: data.error || 'BACKTEST_UNAVAILABLE', message: data.message || 'No backtest result is available.' });
+        return;
+      }
       setBacktestResult(data);
     } catch (e) {
       console.error(e);
+      setBacktestResult({ error: 'BACKTEST_UNAVAILABLE', message: 'The backtest service could not be reached.' });
     } finally {
       setIsLoading(false);
     }
@@ -65,7 +70,7 @@ export const StrategyBacktester: React.FC = () => {
             <h2 className="font-bold text-lg text-white">Quantitative Strategy Lab & Historical Backtesting</h2>
           </div>
           <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-            Event-driven backtesting engine with explicit transaction costs, real lending borrow interest, DEX pool slippage curves, and zero look-ahead bias.
+            Backtest results require a validated historical data source and engine; neither is connected in this preview.
           </p>
         </div>
 
@@ -125,7 +130,13 @@ export const StrategyBacktester: React.FC = () => {
       </div>
 
       {/* Metrics Row */}
-      {backtestResult && (
+      {backtestResult?.error && (
+        <div role="status" className="rounded-xl border border-amber-700/50 bg-amber-950/30 p-4 text-sm text-amber-200">
+          {backtestResult.message}
+        </div>
+      )}
+
+      {backtestResult && !backtestResult.error && (
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           <div className="p-3.5 rounded-xl bg-slate-900 border border-slate-800">
             <div className="text-[11px] text-slate-400 font-mono uppercase">Total Return</div>
@@ -223,7 +234,7 @@ export const StrategyBacktester: React.FC = () => {
             </ResponsiveContainer>
           ) : (
             <div className="h-full flex items-center justify-center text-slate-500 text-xs">
-              Loading simulation data...
+              {isLoading ? 'Loading backtest data...' : 'No validated backtest data is available.'}
             </div>
           )}
         </div>

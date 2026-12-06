@@ -23,6 +23,9 @@ const ERC20 = [
   "function transfer(address,uint256) returns(bool)",
 ];
 
+const AAVE_POOL_ABI = [
+  "function getReserveData(address asset) view returns (tuple(uint256 configuration,uint128 liquidityIndex,uint128 currentLiquidityRate,uint128 variableBorrowIndex,uint128 currentVariableBorrowRate,uint128 currentStableBorrowRate,uint40 lastUpdateTimestamp,uint16 id,address aTokenAddress,address stableDebtTokenAddress,address variableDebtTokenAddress,address interestRateStrategyAddress,uint128 accruedToTreasury,uint128 unbacked,uint128 isolationModeTotalDebt))",
+];
 const V2_PAIR_ABI = [
   "function token0() view returns(address)",
   "function token1() view returns(address)",
@@ -60,7 +63,8 @@ const TARGET_ABI = [
 
 describe("AegisFlashLoanExecutor - real Arbitrum fork", function () {
   async function setup() {
-    const { ethers } = await network.connect();
+    // One fresh EDR context per test; every helper must use this same provider.
+    const { ethers } = await network.create("hardhat");
     const [owner] = await ethers.getSigners();
 
     const networkInfo = await ethers.provider.getNetwork();
@@ -121,8 +125,7 @@ describe("AegisFlashLoanExecutor - real Arbitrum fork", function () {
     return pool;
   }
 
-  async function impersonate(address: string) {
-    const { ethers } = await network.connect();
+  async function impersonate(ethers: any, address: string) {
     await ethers.provider.send("hardhat_impersonateAccount", [address]);
     await ethers.provider.send("hardhat_setBalance", [
       address,
@@ -131,12 +134,48 @@ describe("AegisFlashLoanExecutor - real Arbitrum fork", function () {
     return ethers.getSigner(address);
   }
 
-  async function seed(token: string, amount: bigint, recipient: string) {
-    const { ethers } = await network.connect();
-    const whale = await impersonate(AAVE);
-    const erc20 = new ethers.Contract(token, ERC20, whale);
-    await erc20.transfer(recipient, amount);
-    await ethers.provider.send("hardhat_stopImpersonatingAccount", [AAVE]);
+  async function seed(ethers: any, token: string, amount: bigint, recipient: string) {
+    const normalized = token.toLowerCase();
+    const aTokenAddress = normalized === WETH.toLowerCase()
+      ? "0xe50fa9b3c56ffb159cb0fca61f5c9d750e8128c8"
+      : normalized === USDC.toLowerCase()
+        ? "0x724dc807b04555b71ed48a6896b6f41593b8c637"
+        : undefined;
+    if (!aTokenAddress) throw new Error(`AAVE TEST FIXTURE: no verified aToken mapping for ${token}`);
+
+    const poolSigner = await impersonate(ethers, AAVE);
+    try {
+      const aToken = new ethers.Contract(
+        aTokenAddress,
+        [
+          "function UNDERLYING_ASSET_ADDRESS() view returns(address)",
+          "function transferUnderlyingTo(address,uint256)"
+        ],
+        poolSigner
+      );
+      const actualUnderlying = await aToken.UNDERLYING_ASSET_ADDRESS();
+      if (actualUnderlying.toLowerCase() !== normalized) {
+        throw new Error(`AAVE TEST FIXTURE: aToken ${aTokenAddress} does not represent ${token}`);
+      }
+
+      const underlying = new ethers.Contract(token, ERC20, ethers.provider);
+      const sourceBalance = await underlying.balanceOf(aTokenAddress);
+      if (sourceBalance < amount) {
+        throw new Error(`AAVE TEST FIXTURE: reserve aToken balance is insufficient for ${token}; required ${amount}, available ${sourceBalance}`);
+      }
+      const before = await underlying.balanceOf(recipient);
+      const tx = await aToken.transferUnderlyingTo(recipient, amount);
+      const receipt = await tx.wait();
+      if (!receipt || receipt.status !== 1) {
+        throw new Error(`AAVE TEST FIXTURE: aToken underlying transfer failed for ${token}`);
+      }
+      const after = await underlying.balanceOf(recipient);
+      if (after - before !== amount) {
+        throw new Error(`AAVE TEST FIXTURE: recipient funding delta mismatch for ${token}; expected ${amount}, received ${after - before}`);
+      }
+    } finally {
+      await ethers.provider.send("hardhat_stopImpersonatingAccount", [AAVE]);
+    }
   }
 
   async function nextExecutionBlock(ethers: any) {
@@ -152,6 +191,7 @@ describe("AegisFlashLoanExecutor - real Arbitrum fork", function () {
   }
 
   async function signedExecution(
+    ethers: any,
     executor: any,
     owner: any,
     target: string,
@@ -162,8 +202,6 @@ describe("AegisFlashLoanExecutor - real Arbitrum fork", function () {
     minProfit: bigint,
     relayerFeeCap: bigint
   ) {
-    const { ethers } = await network.connect();
-
     const callData = new ethers.Interface(TARGET_ABI).encodeFunctionData(
       "executeArbitrage",
       [asset, amount, 200]
@@ -228,14 +266,13 @@ describe("AegisFlashLoanExecutor - real Arbitrum fork", function () {
     const profit = amount * 200n / 10_000n;
     const feeCap = ethers.parseEther("0.000001");
 
-    await seed(WETH, amount + profit, await target.getAddress());
+    await seed(ethers, WETH, amount + profit, await target.getAddress());
 
     const preparedBlock = await nextExecutionBlock(ethers);
     const prepared = await signedExecution(
-      executor, owner, await target.getAddress(), WETH, amount, 1n,
+      ethers, executor, owner, await target.getAddress(), WETH, amount, 1n,
       preparedBlock.targetBlock, 0n, feeCap
     );
-    await preparedBlock.mine();
 
     const before = await new ethers.Contract(WETH, ERC20, owner).balanceOf(owner.address);
     await executor.executeFlashLoan(prepared.execution, prepared.calls, prepared.approvals, prepared.signature);
@@ -248,14 +285,13 @@ describe("AegisFlashLoanExecutor - real Arbitrum fork", function () {
 
     const amount = 100_000n;
     const feeCap = 1n;
-    await seed(USDC, amount + 20_000n, await target.getAddress());
+    await seed(ethers, USDC, amount + 20_000n, await target.getAddress());
 
     const preparedBlock = await nextExecutionBlock(ethers);
     const prepared = await signedExecution(
-      executor, owner, await target.getAddress(), USDC, amount, 2n,
+      ethers, executor, owner, await target.getAddress(), USDC, amount, 2n,
       preparedBlock.targetBlock, 0n, feeCap
     );
-    await preparedBlock.mine();
 
     await executor.executeBalancerFlashLoan(
       prepared.execution,
@@ -294,14 +330,13 @@ describe("AegisFlashLoanExecutor - real Arbitrum fork", function () {
     const amount1Out = amount0Out === 0n ? amount : 0n;
     const profit = amount * 200n / 10_000n;
 
-    await seed(WETH, amount + profit, await target.getAddress());
+    await seed(ethers, WETH, amount + profit, await target.getAddress());
 
     const preparedBlock = await nextExecutionBlock(ethers);
     const prepared = await signedExecution(
-      executor, owner, await target.getAddress(), WETH, amount, 3n,
+      ethers, executor, owner, await target.getAddress(), WETH, amount, 3n,
       preparedBlock.targetBlock, 0n, 1n
     );
-    await preparedBlock.mine();
 
     await executor.executeUniswapV2FlashLoan(
       prepared.execution, pair, amount0Out, amount1Out,
@@ -316,14 +351,13 @@ describe("AegisFlashLoanExecutor - real Arbitrum fork", function () {
 
     const amount = ethers.parseEther("0.001");
     const profit = amount * 200n / 10_000n;
-    await seed(WETH, amount + profit, await target.getAddress());
+    await seed(ethers, WETH, amount + profit, await target.getAddress());
 
     const preparedBlock = await nextExecutionBlock(ethers);
     const prepared = await signedExecution(
-      executor, owner, await target.getAddress(), WETH, amount, 4n,
+      ethers, executor, owner, await target.getAddress(), WETH, amount, 4n,
       preparedBlock.targetBlock, 0n, 1n
     );
-    await preparedBlock.mine();
 
     const token0 = await poolContract.token0();
     const amount0 = token0.toLowerCase() === WETH.toLowerCase() ? amount : 0n;
@@ -342,10 +376,9 @@ describe("AegisFlashLoanExecutor - real Arbitrum fork", function () {
 
     const preparedBlock = await nextExecutionBlock(ethers);
     const prepared = await signedExecution(
-      executor, owner, target, WETH, amount, 100n,
+      ethers, executor, owner, target, WETH, amount, 100n,
       preparedBlock.targetBlock, 0n, 0n
     );
-    await preparedBlock.mine();
 
     await expect(
       executor.executeFlashLoan(
@@ -360,10 +393,9 @@ describe("AegisFlashLoanExecutor - real Arbitrum fork", function () {
 
     const preparedBlock = await nextExecutionBlock(ethers);
     const prepared = await signedExecution(
-      executor, owner, await target.getAddress(), WETH, amount, 101n,
+      ethers, executor, owner, await target.getAddress(), WETH, amount, 101n,
       preparedBlock.targetBlock, 0n, 0n
     );
-    await preparedBlock.mine();
 
     const attacker = ethers.Wallet.createRandom();
     const badSignature = await attacker.signTypedData(

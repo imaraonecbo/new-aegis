@@ -5,6 +5,8 @@ import { arbitrum, arbitrumSepolia } from "viem/chains";
 import type { Address, Hex } from "viem";
 import { Contract, JsonRpcProvider } from "ethers";
 import { env } from "../config/env.js";
+
+const aaChain = env.CHAIN_ID === 421614 ? arbitrumSepolia : arbitrum;
 import { simulatePrivate } from "../simulators/ethSimulate.js";
 import { readFile } from "node:fs/promises";
 
@@ -31,7 +33,7 @@ let cachedAccount: Address | undefined;
 export async function getGaslessAccount(): Promise<Address> {
   if (cachedAccount) return cachedAccount;
   const signer = privateKeyToAccount(env.AA_OWNER_PRIVATE_KEY as `0x${string}`);
-  const client = createSmartWalletClient({ transport: alchemyWalletTransport({ apiKey: env.ALCHEMY_API_KEY! }), chain, signer });
+  const client = createSmartWalletClient({ transport: alchemyWalletTransport({ apiKey: env.ALCHEMY_API_KEY! }), chain: aaChain, signer });
   const requested = env.AA_ACCOUNT_ADDRESS
     ? requireAddress(env.AA_ACCOUNT_ADDRESS, "AA_ACCOUNT_ADDRESS")
     : (await client.requestAccount({ creationHint: { accountType: "sma-b", createAdditional: true } })).address as Address;

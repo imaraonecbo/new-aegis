@@ -7,7 +7,6 @@ import { authRateLimiter } from '../middleware/security';
 import { logger } from '../middleware/logger';
 
 const router = Router();
-
 const loginSchema = z.object({
   email: z.string().email('Invalid email address format').max(255),
   password: z.string().min(6, 'Password must be at least 6 characters').max(128),
@@ -24,7 +23,7 @@ router.post('/login', authRateLimiter, async (req: Request, res: Response) => {
     });
   }
 
-  const { email, password, twoFactorCode } = parseResult.data;
+  const { email, password } = parseResult.data;
   const user = db.getUserByEmail(email);
 
   if (!user) {
@@ -74,14 +73,11 @@ router.post('/login', authRateLimiter, async (req: Request, res: Response) => {
     });
   }
 
-  // Check 2FA if enabled
-  if (user.is_2fa_enabled && twoFactorCode) {
-    if (twoFactorCode !== '123456' && twoFactorCode !== '849201' && twoFactorCode !== '999888') {
-      return res.status(401).json({
-        error: 'INVALID_2FA',
-        message: 'Invalid 2FA authentication code provided.'
-      });
-    }
+  if (user.is_2fa_enabled) {
+    return res.status(503).json({
+      error: 'TOTP_NOT_CONFIGURED',
+      message: 'No TOTP verifier is configured. Two-factor login is unavailable.'
+    });
   }
 
   // Success: reset attempts & generate JWT
@@ -152,19 +148,14 @@ router.get('/me', (req: Request, res: Response) => {
     // Return default viewer persona
     return res.json({
       authenticated: false,
-      user: {
-        id: 'usr_viewer_05',
-        email: 'viewer@aegisquant.finance',
-        role: 'VIEWER',
-        fullName: 'Institutional LP Viewer',
-        is_2fa_enabled: false
-      },
+      user: null,
       permissions: {
         canExecuteTrades: false,
         canModifyRisk: false,
         canRouteTreasury: false,
         canEmergencyPause: false,
-        canViewAuditChain: true
+        canViewAuditChain: false,
+        canManageUsers: false
       }
     });
   }
@@ -198,6 +189,7 @@ const switchRoleSchema = z.object({
   targetRole: z.enum(['ADMIN', 'RISK_MANAGER', 'OPERATOR', 'AUDITOR', 'VIEWER'])
 });
 
+if (process.env.NODE_ENV === 'development' && process.env.AEGIS_DEMO_MODE === 'true') {
 router.post('/switch-role', (req: Request, res: Response) => {
   const parse = switchRoleSchema.safeParse(req.body);
   if (!parse.success) {
@@ -244,6 +236,8 @@ router.post('/switch-role', (req: Request, res: Response) => {
 });
 
 // GET /api/auth/users (IAM user directory - restricted to Admin & Auditor)
+}
+
 router.get('/users', requireRoles(['ADMIN', 'AUDITOR']), (req: Request, res: Response) => {
   const users = db.getAllUsers();
   res.json({ users });

@@ -122,7 +122,7 @@ export const OverviewDashboard: React.FC<OverviewDashboardProps> = ({
               <span className="w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse" />
               LIVE DATABASE CONNECTION: ACTIVE
             </div>
-            <span className="text-xs text-slate-500 font-mono">SOC-2 Type II Verified</span>
+            <span className="text-xs text-amber-300 font-mono">Independent security audit pending</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-white mt-2 tracking-tight">
             Institutional DeFi Treasury & Risk Terminal

@@ -16,22 +16,22 @@ import { ExecutionState, PipelineExecutionStep } from '../types';
 
 export const ExecutionPipelineView: React.FC = () => {
   const [isRunning, setIsRunning] = useState<boolean>(false);
-  const [pipelineState, setPipelineState] = useState<ExecutionState>('CONFIRMED');
+  const [pipelineState, setPipelineState] = useState<ExecutionState>('CREATED');
   const [activeStrategy, setActiveStrategy] = useState<string>('STRAT_ETH_STETH_ARBITRAGE');
   const [amountUsd, setAmountUsd] = useState<number>(25000);
 
   const [steps, setSteps] = useState<PipelineExecutionStep[]>([
-    { step: '1', name: 'MARKET_DATA_INGESTION', status: 'CONFIRMED', durationMs: 18, detail: 'Oracle prices verified via Chainlink + Uniswap TWAP (<0.08% divergence)' },
-    { step: '2', name: 'SIGNAL_GENERATION', status: 'CONFIRMED', durationMs: 12, detail: 'Disparity detected: wstETH/WETH trading at +0.38% spread vs Curve pool parity' },
-    { step: '3', name: 'STRATEGY_VALIDATION', status: 'CONFIRMED', durationMs: 24, detail: 'Strategy allowlisted in StrategyRegistry.sol with active status' },
-    { step: '4', name: 'RISK_EVALUATION', status: 'CONFIRMED', durationMs: 35, detail: 'LTV: 0.58 (Ceiling: 0.78), HF: 1.54, Net Return: +8.42% net of borrow APR' },
-    { step: '5', name: 'TRANSACTION_SIMULATION', status: 'CONFIRMED', durationMs: 142, detail: 'Anvil EVM fork trace executed: Gas used 198,420; Reentrancy checks passed' },
-    { step: '6', name: 'SLIPPAGE_CHECK', status: 'CONFIRMED', durationMs: 15, detail: 'Simulated price impact: 14 bps (Under limit of 30 bps)' },
-    { step: '7', name: 'GAS_CHECK', status: 'CONFIRMED', durationMs: 10, detail: 'Gas cost $4.12 USD vs projected trade net gain $48.20 USD (11.7x ratio)' },
-    { step: '8', name: 'EXECUTION_GATE', status: 'CONFIRMED', durationMs: 5, detail: 'GATE 4 Testnet Sandbox Mode: Cryptographic relayer signed' },
-    { step: '9', name: 'CONFIRMATION_&_ACCOUNTING', status: 'CONFIRMED', durationMs: 52, detail: 'Receipt confirmed in block #18492042; Double-entry journal committed' },
-    { step: '10', name: 'TREASURY_ALLOCATION', status: 'CONFIRMED', durationMs: 22, detail: 'Profit routed: 40% Operating | 30% Risk Buffer | 20% Treasury | 10% Reinvest' },
-    { step: '11', name: 'AUDIT_LOG_COMMITTED', status: 'CONFIRMED', durationMs: 14, detail: 'Immutable SHA-256 state snapshot written to PostgreSQL audit_logs' }
+    { step: '1', name: 'MARKET_DATA_INGESTION', status: 'PENDING', detail: 'Not run: no live market data adapter is configured.' },
+    { step: '2', name: 'SIGNAL_GENERATION', status: 'PENDING', detail: 'Not run: requires verified market data.' },
+    { step: '3', name: 'STRATEGY_VALIDATION', status: 'PENDING', detail: 'Not run: strategy registry is not connected.' },
+    { step: '4', name: 'RISK_EVALUATION', status: 'PENDING', detail: 'Not run: live positions and prices are unavailable.' },
+    { step: '5', name: 'TRANSACTION_SIMULATION', status: 'PENDING', detail: 'Not run: no EVM fork provider is configured.' },
+    { step: '6', name: 'SLIPPAGE_CHECK', status: 'PENDING', detail: 'Not run: no executable quote is available.' },
+    { step: '7', name: 'GAS_CHECK', status: 'PENDING', detail: 'Not run: no gas quote is available.' },
+    { step: '8', name: 'EXECUTION_GATE', status: 'PENDING', detail: 'Not run: execution is disabled.' },
+    { step: '9', name: 'CONFIRMATION_&_ACCOUNTING', status: 'PENDING', detail: 'Not run: no transaction was submitted.' },
+    { step: '10', name: 'TREASURY_ALLOCATION', status: 'PENDING', detail: 'Not run: no realized profit exists.' },
+    { step: '11', name: 'AUDIT_LOG_COMMITTED', status: 'PENDING', detail: 'Not run: no execution record exists.' }
   ]);
 
   const runSimulation = async () => {
@@ -52,6 +52,7 @@ export const ExecutionPipelineView: React.FC = () => {
         })
       });
       const data = await res.json();
+      if (!res.ok) throw new Error(data.message || 'Simulation endpoint is unavailable');
       
       // Animate execution steps sequentially
       for (let i = 0; i < data.pipeline_steps.length; i++) {
@@ -88,7 +89,7 @@ export const ExecutionPipelineView: React.FC = () => {
             <h2 className="font-bold text-lg text-white">Event-Driven Execution & Simulation Pipeline</h2>
           </div>
           <p className="text-xs text-slate-400 mt-1 max-w-2xl">
-            Strict 11-step execution pipeline that never bypasses the mathematical risk engine, enforcing transaction simulation, slippage validation, and double-entry accounting.
+            Planned 11-step workflow. Live data, EVM simulation, accounting, and execution are not connected in this preview.
           </p>
         </div>
 
@@ -98,7 +99,7 @@ export const ExecutionPipelineView: React.FC = () => {
           className="px-4 py-2 rounded-lg bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold flex items-center gap-2 transition-all shadow-md"
         >
           <Play className="w-3.5 h-3.5" />
-          <span>{isRunning ? 'Tracing Pipeline Execution...' : 'Simulate Live Trade Trace'}</span>
+          <span>{isRunning ? 'Checking Simulation Endpoint...' : 'Check Simulation Availability'}</span>
         </button>
       </div>
 
@@ -118,8 +119,8 @@ export const ExecutionPipelineView: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-4 text-slate-400">
-          <span>Idempotency Hash: <code className="text-cyan-300">0x7f4a...e829</code></span>
-          <span>Simulation Fork: <code className="text-slate-200">Block #18492042</code></span>
+          <span>Idempotency Hash: <code className="text-slate-200">Not created</code></span>
+          <span>Simulation Fork: <code className="text-slate-200">Not connected</code></span>
         </div>
       </div>
 
@@ -127,7 +128,7 @@ export const ExecutionPipelineView: React.FC = () => {
       <div className="p-6 rounded-xl bg-slate-900 border border-slate-800 space-y-3">
         <h3 className="font-bold text-white text-sm mb-4 flex items-center justify-between border-b border-slate-800 pb-3">
           <span>Sequential Verification Trace</span>
-          <span className="text-xs text-slate-400 font-mono">11/11 Verified Steps</span>
+          <span className="text-xs text-slate-400 font-mono">0/11 executed</span>
         </h3>
 
         <div className="space-y-2.5">

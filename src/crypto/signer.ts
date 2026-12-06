@@ -4,7 +4,7 @@ import { env } from "../config/env.js";
 export const domain = {
   name: "AegisEngine",
   version: "1",
-  chainId: 42161,
+  chainId: env.CHAIN_ID,
   verifyingContract: env.EXECUTOR_ADDRESS
 } as const;
 
@@ -46,4 +46,8 @@ export function assertExecutionSigner(i: ExecutionIntent, s: string, e: string) 
   }
 }
 
-export const createSigner = () => new Wallet(env.EXECUTION_SIGNER_PRIVATE_KEY);
+export const createSigner = () => {
+  const privateKey = env.EXECUTION_SIGNER_PRIVATE_KEY || env.PRIVATE_KEY;
+  if (!privateKey) throw new Error("EXECUTION_SIGNER_PRIVATE_KEY_REQUIRED");
+  return new Wallet(privateKey);
+};

@@ -1,4 +1,4 @@
-import { Router, Request, Response } from 'express';
+import { Router, Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import Decimal from 'decimal.js';
 import { db } from '../db/database';
@@ -8,6 +8,14 @@ import { logger } from '../middleware/logger';
 import { autonomousEngine } from '../services/autonomousSettlementEngine';
 
 const router = Router();
+
+const requireDemoModeWrites = (_req: Request, res: Response, next: NextFunction) => {
+  if (process.env.NODE_ENV === 'development' && process.env.AEGIS_DEMO_MODE === 'true') return next();
+  return res.status(503).json({
+    error: 'PREVIEW_ONLY',
+    message: 'Treasury writes are disabled until persistent storage and live settlement providers are configured.'
+  });
+};
 
 router.get('/summary', (req: Request, res: Response) => {
   const summary = db.getTreasurySummary();
@@ -19,7 +27,7 @@ router.get('/autonomous-engine', (req: Request, res: Response) => {
   res.json(status);
 });
 
-router.post('/autonomous-engine/toggle', requireRoles(['ADMIN']), (req: Request, res: Response) => {
+router.post('/autonomous-engine/toggle', requireRoles(['ADMIN']), requireDemoModeWrites, (req: Request, res: Response) => {
   const active = req.body.active !== false;
   const isNowActive = autonomousEngine.toggleDaemon(active);
   res.json({
@@ -35,7 +43,7 @@ const triggerEngineSchema = z.object({
   trigger: z.string().default('EVENT_DRIVEN_YIELD_CAPTURE')
 });
 
-router.post('/autonomous-engine/trigger', (req: Request, res: Response) => {
+router.post('/autonomous-engine/trigger', requireRoles(['ADMIN']), requireDemoModeWrites, (req: Request, res: Response) => {
   const parse = triggerEngineSchema.safeParse(req.body);
   if (!parse.success) {
     return res.status(400).json({ error: 'VALIDATION_ERROR', details: parse.error.flatten().fieldErrors });
@@ -63,18 +71,18 @@ router.post('/autonomous-engine/trigger', (req: Request, res: Response) => {
 
 const withdrawNetProfitSchema = z.object({
   amountUsd: z.number().positive('Withdrawal amount must be greater than zero'),
-  destinationAddress: z.string().min(10).default('0x72ee60da793a3d145eb60a526226a9980e65c472'),
+  destinationAddress: z.string().min(10),
   memo: z.string().max(255).optional()
 });
 
-router.post('/withdraw-net-profit', financialTxRateLimiter, (req: Request, res: Response) => {
+router.post('/withdraw-net-profit', financialTxRateLimiter, requireRoles(['ADMIN']), requireDemoModeWrites, (req: Request, res: Response) => {
   const parse = withdrawNetProfitSchema.safeParse(req.body);
   if (!parse.success) {
     return res.status(400).json({ error: 'VALIDATION_ERROR', details: parse.error.flatten().fieldErrors });
   }
 
   const { amountUsd, destinationAddress, memo } = parse.data;
-  const user = req.user || { id: 'usr_admin_01', email: 'owner@aegisquant.institutional', role: 'ADMIN' };
+  const user = req.user!;
 
   try {
     const result = db.withdrawNetProfit({
@@ -198,6 +206,7 @@ router.post(
   '/route-profits',
   financialTxRateLimiter,
   requireRoles(['ADMIN', 'RISK_MANAGER']),
+  requireDemoModeWrites,
   require2FA,
   (req: Request, res: Response) => {
     const parse = routeProfitSchema.safeParse(req.body);
@@ -281,7 +290,7 @@ const depositSchema = z.object({
   memo: z.string().max(255).optional(),
 });
 
-router.post('/deposit', financialTxRateLimiter, requireRoles(['ADMIN', 'OPERATOR']), (req: Request, res: Response) => {
+router.post('/deposit', financialTxRateLimiter, requireRoles(['ADMIN', 'OPERATOR']), requireDemoModeWrites, (req: Request, res: Response) => {
   const parse = depositSchema.safeParse(req.body);
   if (!parse.success) {
     return res.status(400).json({ error: 'VALIDATION_ERROR', details: parse.error.flatten().fieldErrors });
@@ -329,7 +338,7 @@ router.get('/reconciliation', (req: Request, res: Response) => {
   res.json({ reports });
 });
 
-router.post('/audit/reconciliation', async (req, res) => {
+router.post('/audit/reconciliation', requireRoles(['ADMIN', 'AUDITOR']), requireDemoModeWrites, async (req, res) => {
   try {
     const user = (req as any).user || { role: 'admin', email: 'system@aegis.quant' };
     const auditName = `MANUAL_AUDIT_BY_${user.role}_${user.email}`;

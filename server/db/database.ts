@@ -151,6 +151,9 @@ class AegisProductionDatabase {
   private initialized: boolean = false;
 
   constructor() {
+    if (process.env.NODE_ENV === 'production') {
+      throw new Error('Production startup blocked: the current database is an in-memory demo store with synthetic balances and no PostgreSQL adapter.');
+    }
     this.seedInitialProductionState();
   }
 
@@ -159,21 +162,16 @@ class AegisProductionDatabase {
 
     // 1. IAM Initial Enterprise Users
     const salt = bcrypt.genSaltSync(12);
-    const adminPasswordHash = bcrypt.hashSync('AegisAdmin2026!Secure', salt);
-    const riskManagerPasswordHash = bcrypt.hashSync('RiskManager2026!Sec', salt);
-    const auditorPasswordHash = bcrypt.hashSync('Auditor2026!Verify', salt);
-    const operatorPasswordHash = bcrypt.hashSync('Operator2026!Execute', salt);
-    const viewerPasswordHash = bcrypt.hashSync('Viewer2026!Read', salt);
+    const randomPasswordHash = () => bcrypt.hashSync(crypto.randomBytes(32).toString('hex'), salt);
 
     const defaultUsers: UserRow[] = [
       {
         id: 'usr_admin_01',
         email: 'admin@aegisquant.finance',
-        password_hash: adminPasswordHash,
+        password_hash: randomPasswordHash(),
         role: 'ADMIN',
         full_name: 'Dr. Evelyn Vance (Chief Risk & System Architect)',
-        totp_secret: 'JBSWY3DPEHPK3PXP', // Sample TOTP Base32 secret for 2FA demonstration
-        is_2fa_enabled: true,
+        is_2fa_enabled: false,
         failed_login_attempts: 0,
         locked_until: null,
         last_login_at: new Date().toISOString(),
@@ -183,11 +181,10 @@ class AegisProductionDatabase {
       {
         id: 'usr_risk_02',
         email: 'risk@aegisquant.finance',
-        password_hash: riskManagerPasswordHash,
+        password_hash: randomPasswordHash(),
         role: 'RISK_MANAGER',
         full_name: 'Marcus Chen (Principal Quantitative Risk Officer)',
-        totp_secret: 'JBSWY3DPEHPK3PXP',
-        is_2fa_enabled: true,
+        is_2fa_enabled: false,
         failed_login_attempts: 0,
         locked_until: null,
         last_login_at: new Date().toISOString(),
@@ -197,11 +194,10 @@ class AegisProductionDatabase {
       {
         id: 'usr_operator_03',
         email: 'operator@aegisquant.finance',
-        password_hash: operatorPasswordHash,
+        password_hash: randomPasswordHash(),
         role: 'OPERATOR',
         full_name: 'Siddharth Rao (Execution & MEV Specialist)',
-        totp_secret: 'JBSWY3DPEHPK3PXP',
-        is_2fa_enabled: true,
+        is_2fa_enabled: false,
         failed_login_attempts: 0,
         locked_until: null,
         last_login_at: new Date().toISOString(),
@@ -211,11 +207,10 @@ class AegisProductionDatabase {
       {
         id: 'usr_auditor_04',
         email: 'auditor@aegisquant.finance',
-        password_hash: auditorPasswordHash,
+        password_hash: randomPasswordHash(),
         role: 'AUDITOR',
         full_name: 'Elena Rostova (Lead Smart Contract & Compliance Auditor)',
-        totp_secret: 'JBSWY3DPEHPK3PXP',
-        is_2fa_enabled: true,
+        is_2fa_enabled: false,
         failed_login_attempts: 0,
         locked_until: null,
         last_login_at: new Date().toISOString(),
@@ -225,7 +220,7 @@ class AegisProductionDatabase {
       {
         id: 'usr_viewer_05',
         email: 'viewer@aegisquant.finance',
-        password_hash: viewerPasswordHash,
+        password_hash: randomPasswordHash(),
         role: 'VIEWER',
         full_name: 'Institutional LP Viewer',
         is_2fa_enabled: false,

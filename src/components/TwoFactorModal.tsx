@@ -30,9 +30,7 @@ export const TwoFactorModal: React.FC = () => {
     }
   };
 
-  const handleQuickCode = (sampleCode: string) => {
-    setCode(sampleCode);
-  };
+
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
@@ -82,25 +80,7 @@ export const TwoFactorModal: React.FC = () => {
             />
           </div>
 
-          <div className="text-[11px] text-slate-400 flex items-center justify-between">
-            <span>Demo hardware key:</span>
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={() => handleQuickCode('123456')}
-                className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 font-mono rounded"
-              >
-                123456
-              </button>
-              <button
-                type="button"
-                onClick={() => handleQuickCode('849201')}
-                className="px-2 py-0.5 bg-slate-800 hover:bg-slate-700 text-cyan-300 font-mono rounded"
-              >
-                849201
-              </button>
-            </div>
-          </div>
+          <p className="text-[11px] text-slate-400">Use your registered authenticator app or approved hardware token.</p>
 
           <div className="flex items-center gap-3 pt-2">
             <button

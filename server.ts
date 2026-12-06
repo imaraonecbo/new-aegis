@@ -59,29 +59,20 @@ async function startServer() {
 
   // Health check endpoint
   app.get('/api/health', (req: Request, res: Response) => {
-    const summary = db.getTreasurySummary();
-    const breakers = db.getCircuitBreakers();
-    const activeBreakers = breakers.filter(b => b.is_tripped).length;
-
     res.json({
-      status: activeBreakers > 0 ? 'CIRCUIT_BREAKER_ACTIVE' : 'HEALTHY',
+      status: 'PREVIEW_ONLY',
+      readiness: 'BLOCKED',
+      trading_enabled: false,
+      readiness_reason: 'Production database, live market data, and a verified RPC provider are not configured.',
       service: 'AegisQuant Institutional DeFi Engine',
-      version: '1.0.0-PROD_ENTERPRISE',
+      version: 'unreleased-preview',
       environment: config.NODE_ENV,
       uptime_seconds: Math.floor(process.uptime()),
       timestamp: new Date().toISOString(),
-      treasury_reserves: {
-        total_reserve_usd: summary.totalReserveUsd,
-        operating_usd: summary.operatingReserveUsd,
-        risk_usd: summary.riskReserveUsd,
-        cold_treasury_usd: summary.coreTreasuryUsd,
-        reinvestment_usd: summary.strategyReinvestmentUsd
-      },
       security: {
         rbac_active: true,
         audit_hash_chain: 'ACTIVE',
         rate_limiting: 'ACTIVE',
-        circuit_breakers_tripped: activeBreakers
       }
     });
   });

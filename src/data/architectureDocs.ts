@@ -54,29 +54,29 @@ export const ARCHITECTURE_SPEC = {
       number: 1,
       name: 'Unit & Integration Suite Pass',
       capUsd: 0,
-      description: '100% test pass rate across mathematical risk modules, database models, and API endpoints.',
-      status: 'PASSED'
+      description: 'Not verified in this run. Contract and application suites must pass against the current checkout.',
+      status: 'PENDING'
     },
     {
       number: 2,
       name: 'Backtesting & Risk Model Validation',
       capUsd: 0,
-      description: 'Historical backtests demonstrate Sharpe > 1.80 and Max Drawdown < 12.0% across 365 days with zero liquidation events.',
-      status: 'PASSED'
+      description: 'Blocked until a historical market data source and independently validated backtest engine are connected.',
+      status: 'PENDING'
     },
     {
       number: 3,
       name: 'Smart Contract Invariant & Fuzz Tests',
       capUsd: 0,
-      description: 'Foundry invariant tests (100,000 runs) and Slither static analysis pass with 0 high/medium vulnerabilities.',
-      status: 'PASSED'
+      description: 'Not verified. Foundry invariants, static analysis, and an independent contract review remain required.',
+      status: 'PENDING'
     },
     {
       number: 4,
       name: 'Testnet Sandbox Fork Validation',
       capUsd: 1000,
-      description: 'Automated execution runs continuously on Sepolia/Arbitrum Sepolia for 14 days without state anomalies.',
-      status: 'IN_PROGRESS'
+      description: 'Not run. A configured testnet RPC and sustained test period are required.',
+      status: 'PENDING'
     },
     {
       number: 5,

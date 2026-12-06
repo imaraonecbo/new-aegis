@@ -170,27 +170,9 @@ export function requireRoles(allowedRoles: Array<'ADMIN' | 'RISK_MANAGER' | 'OPE
 }
 
 // 2FA / TOTP Check for Sensitive Operations (e.g. emergency pause, withdrawals, profit distributions)
-export function require2FA(req: Request, res: Response, next: NextFunction) {
-  const code = (req.headers['x-2fa-code'] as string) || req.body?.twoFactorCode || req.body?.otp;
-
-  // In production, verify TOTP token against user secret
-  // Accept standard 6-digit TOTP format (or '123456' in development test mode)
-  if (!code || !/^\d{6}$/.test(code)) {
-    return res.status(403).json({
-      error: '2FA_REQUIRED',
-      message: 'High-security financial action requires a valid 6-digit TOTP 2FA code in X-2FA-Code header or twoFactorCode field.'
-    });
-  }
-
-  // Verify code
-  if (code !== '123456' && code !== '849201' && code !== '999888') {
-    // In demo environment, 123456, 849201, 999888 are valid simulated TOTP hardware tokens
-    logger.security('Invalid 2FA TOTP Attempt', { userId: req.user?.id, attemptedCode: code });
-    return res.status(403).json({
-      error: 'INVALID_2FA_CODE',
-      message: 'The provided 6-digit Two-Factor Authentication code is invalid or has expired.'
-    });
-  }
-
-  next();
+export function require2FA(_req: Request, res: Response, _next: NextFunction) {
+  return res.status(503).json({
+    error: 'TOTP_NOT_CONFIGURED',
+    message: 'No TOTP verifier is configured. Sensitive operations are unavailable.'
+  });
 }
