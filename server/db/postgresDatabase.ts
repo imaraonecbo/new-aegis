@@ -87,7 +87,7 @@ export class PostgresAegisDatabase {
       }
 
       const applied = await this.pool.query(
-        'SELECT version, checksum FROM aegis_schema_migrations WHERE version = ANY($1::text[])',
+        'SELECT version, checksum FROM public.aegis_schema_migrations WHERE version = ANY($1::text[])',
         [REQUIRED_MIGRATIONS]
       );
       const appliedVersions = new Map(applied.rows.map((row: { version: string; checksum: string }) => [row.version, row.checksum]));

@@ -24,7 +24,7 @@ async function main(): Promise<void> {
   pool.on('error', () => console.error('[database] An idle PostgreSQL connection failed.'));
 
   try {
-    await pool.query(`CREATE TABLE IF NOT EXISTS aegis_schema_migrations (
+    await pool.query(`CREATE TABLE IF NOT EXISTS public.aegis_schema_migrations (
       version TEXT PRIMARY KEY,
       checksum VARCHAR(64) NOT NULL,
       applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
@@ -36,7 +36,7 @@ async function main(): Promise<void> {
         : path.join(root, 'migrations', version);
       const sql = await fs.readFile(filePath, 'utf8');
       const checksum = crypto.createHash('sha256').update(sql).digest('hex');
-      const alreadyApplied = await pool.query('SELECT checksum FROM aegis_schema_migrations WHERE version = $1', [version]);
+      const alreadyApplied = await pool.query('SELECT checksum FROM public.aegis_schema_migrations WHERE version = $1', [version]);
       if (alreadyApplied.rows[0]) {
         if (alreadyApplied.rows[0].checksum !== checksum) {
           throw new Error(`Migration checksum mismatch: ${version}`);
@@ -49,7 +49,7 @@ async function main(): Promise<void> {
       try {
         await client.query('BEGIN');
         await client.query('SELECT pg_advisory_xact_lock(171717, 20261205)');
-        const raced = await client.query('SELECT checksum FROM aegis_schema_migrations WHERE version = $1', [version]);
+        const raced = await client.query('SELECT checksum FROM public.aegis_schema_migrations WHERE version = $1', [version]);
         if (raced.rows[0]) {
           if (raced.rows[0].checksum !== checksum) throw new Error(`Migration checksum mismatch: ${version}`);
           await client.query('COMMIT');
@@ -57,7 +57,7 @@ async function main(): Promise<void> {
           continue;
         }
         await client.query(sql);
-        await client.query('INSERT INTO aegis_schema_migrations(version, checksum) VALUES ($1, $2)', [version, checksum]);
+        await client.query('INSERT INTO public.aegis_schema_migrations(version, checksum) VALUES ($1, $2)', [version, checksum]);
         await client.query('COMMIT');
         console.log(`Applied ${version}`);
       } catch (error) {
