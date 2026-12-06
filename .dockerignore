@@ -1,0 +1,48 @@
+# Never send local configuration or credentials to the Docker builder.
+.env*
+**/.env*
+.npmrc
+**/.npmrc
+.pgpass
+**/.pgpass
+.aws
+**/.aws
+.ssh
+**/.ssh
+
+# Local dependencies and generated build/test output.
+node_modules
+**/node_modules
+dist
+artifacts
+cache
+types
+coverage
+runtime
+**/runtime
+*.log
+
+# Repository and local tool state.
+.git
+.github
+.vscode
+.codex
+.agents
+**/.codex
+**/.agents
+
+# Common private key and certificate files.
+*.pem
+**/*.pem
+*.key
+**/*.key
+*.p12
+**/*.p12
+*.pfx
+**/*.pfx
+*.keystore
+**/*.keystore
+*.keyfile
+**/*.keyfile
+*.wallet
+**/*.wallet

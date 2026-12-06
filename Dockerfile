@@ -1,17 +1,16 @@
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 COPY . .
-RUN npm run build && npm run contract:compile
+RUN npm run build:app
+
 FROM node:22-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app/package*.json ./
-RUN npm install --omit=dev
-COPY --from=build /app/dist ./dist
-COPY --from=build /app/contracts ./contracts
-COPY --from=build /app/hardhat.config.ts ./hardhat.config.ts
+RUN npm ci --omit=dev
+COPY --from=build --chown=node:node /app/dist ./dist
 USER node
 EXPOSE 3000
-CMD ["node","dist/server.cjs"]
+CMD ["node","dist/server.js"]

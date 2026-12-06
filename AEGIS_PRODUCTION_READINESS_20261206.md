@@ -15,12 +15,14 @@ This repair pass hardened the preview and ran the checks available in this works
 - Backtest and execution-pipeline endpoints no longer fabricate returns, gas estimates, confirmations, or audit commits. They return `503` until real data and simulation services are connected. The UI reports preview status and starts with zero execution steps completed.
 - Added tab-level code splitting to reduce the initial UI bundle.
 - The read-only preflight and production smoke-test suppress raw provider/SDK error details, which can contain credential-bearing RPC URLs.
+- Added `.dockerignore` rules to keep environment files, npm credentials, local key/certificate files, and generated state out of Docker build context. The image now builds the frontend and an ESM Node server bundle and starts that bundle at `dist/server.js`; it no longer expects a nonexistent `dist/server.cjs`.
 
 ## Validation results
 
 | Check | Result | Evidence |
 |---|---|---|
 | `npm run lint` | PASS | Exit code 0 |
+| `npm run build:app` | PASS | Vite production UI and ESM server bundle built; 2,278 modules transformed; `dist/server.js` is 84,343 bytes and passes `node --check` |
 | `npx tsc --noEmit -p tsconfig.aa.json` | PASS | Exit code 0 |
 | Server TypeScript check (`tsc --noEmit ... server.ts`) | PASS | Exit code 0 |
 | `npm run contract:test -- --no-compile` | PASS | 24 passing on local Hardhat EDR; existing artifacts used |
@@ -30,6 +32,7 @@ This repair pass hardened the preview and ran the checks available in this works
 | `npm run aegis:preflight` | BLOCKED | Read-only check returned `chainId=421614 configured=421614`, then stopped; the selected chain is Sepolia, not intended Arbitrum One |
 | Arbitrum real-fork suite | BLOCKED | Rerun with `--no-compile` reached Mocha: 0 passing, 6 failing. Each failed while creating the fork connection with `Request failed after 9 retries`, before the fixture or assertions ran. A direct, read-only request to the public Arbitrum RPC was also blocked/timed out. |
 | Solidity compile | BLOCKED | Hardhat `HHE905`: could not download the compiler version list |
+| Docker image build | BLOCKED | Docker CLI could not connect to `//./pipe/docker_engine`; no Docker daemon is available in this workspace |
 | `npm audit --omit=dev` | BLOCKED | npm advisory bulk endpoint returned an error; no vulnerability result was produced. The system npm log directory was also not writable. |
 | Daybreak security scan | BLOCKED | Daybreak bootstrap returned `access: denied`; the opener returned no setup or scan data, so no scan was launched. |
 
