@@ -26,6 +26,14 @@ const EXECUTOR_ABI = [
   "function authorizedSigners(address) view returns(bool)"
 ];
 const TOKEN_ABI = ["function balanceOf(address) view returns(uint256)"];
+
+function safeProviderFailure(error: unknown): string {
+  const candidate = error && typeof error === "object" ? error as { code?: unknown } : undefined;
+  const code = typeof candidate?.code === "string" && /^[A-Z][A-Z0-9_]{0,47}$/.test(candidate.code)
+    ? ` [${candidate.code}]`
+    : "";
+  return `Provider read failed${code}; diagnostic details withheld to protect configured endpoint credentials`;
+}
 const AAVE_ABI = ["function FLASHLOAN_PREMIUM_TOTAL() view returns(uint128)"];
 
 export type PreflightCheck = { name: string; passed: boolean; detail: string };
@@ -47,7 +55,7 @@ export async function runAegisPreflight(): Promise<AegisPreflightResult> {
     networkOk = network.chainId === 42161n && env.CHAIN_ID === 42161;
     add("read_rpc_chain", networkOk, `chainId=${network.chainId.toString()} configured=${env.CHAIN_ID}`);
   } catch (error) {
-    add("read_rpc_chain", false, error instanceof Error ? error.message : String(error));
+    add("read_rpc_chain", false, safeProviderFailure(error));
   }
   if (!networkOk) {
     return { readyForLiveExecution: false, checks, supportedFlashSources };
@@ -82,7 +90,7 @@ export async function runAegisPreflight(): Promise<AegisPreflightResult> {
       add("aave_flash_source", ok, `premiumBps=${premiumBps.toString()} WETH_liquidity=${available.toString()} required=${requiredWeth.toString()}`);
       if (ok) supportedFlashSources.push("Aave V3");
     } catch (error) {
-      add("aave_flash_source", false, error instanceof Error ? error.message : String(error));
+      add("aave_flash_source", false, safeProviderFailure(error));
     }
   } else {
     add("aave_flash_source", false, tradeSizeOk ? "Executor has zero AAVE_POOL" : "Cannot check source liquidity until trade size is valid");
@@ -96,7 +104,7 @@ export async function runAegisPreflight(): Promise<AegisPreflightResult> {
       add("balancer_flash_source", ok, `WETH_liquidity=${available.toString()} required=${requiredWeth.toString()} maxFeeCapConfigured=${feeCapSet}`);
       if (ok) supportedFlashSources.push("Balancer Vault");
     } catch (error) {
-      add("balancer_flash_source", false, error instanceof Error ? error.message : String(error));
+      add("balancer_flash_source", false, safeProviderFailure(error));
     }
   } else {
     add("balancer_flash_source", false, balancerAddress === ZeroAddress ? "Balancer Vault not configured in executor (optional source)" : "Cannot check source liquidity until trade size is valid");
@@ -133,7 +141,7 @@ export async function runAegisPreflight(): Promise<AegisPreflightResult> {
       add("uniswap_v2_flash_pair", ok, `pairWhitelisted=${Boolean(allowed)} WETH_balance=${balance.toString()} required=${requiredWeth.toString()}`);
       if (ok) supportedFlashSources.push("Uniswap V2 flash swap");
     } catch (error) {
-      add("uniswap_v2_flash_pair", false, error instanceof Error ? error.message : String(error));
+      add("uniswap_v2_flash_pair", false, safeProviderFailure(error));
     }
   } else {
     add("uniswap_v2_flash_pair", false, v2Pair ? "Cannot check source liquidity until trade size is valid" : "UNISWAP_V2_PAIR not set (optional source)");
@@ -150,7 +158,7 @@ export async function runAegisPreflight(): Promise<AegisPreflightResult> {
       if (ok) supportedFlashSources.push("Uniswap V3 1% flash pool");
     } else add("uniswap_v3_flash_pool", false, !tradeSizeOk ? "Cannot check source liquidity until trade size is valid" : "Canonical WETH/USDC 1% pool not deployed");
   } catch (error) {
-    add("uniswap_v3_flash_pool", false, error instanceof Error ? error.message : String(error));
+    add("uniswap_v3_flash_pool", false, safeProviderFailure(error));
   }
 
   const signerKey = env.EXECUTION_SIGNER_PRIVATE_KEY || env.PRIVATE_KEY;
@@ -189,7 +197,7 @@ export async function runAegisPreflight(): Promise<AegisPreflightResult> {
         env.SIMULATION_ENDPOINT_ATTESTED;
       add("simulation_rpc_attested", simulationRpcOk, `chainId=${simNetwork.chainId.toString()} dedicatedAndAttested=${simulationRpcOk}`);
     } catch (error) {
-      add("simulation_rpc_attested", false, error instanceof Error ? error.message : String(error));
+      add("simulation_rpc_attested", false, safeProviderFailure(error));
     }
   }
 
@@ -206,7 +214,7 @@ export async function runAegisPreflight(): Promise<AegisPreflightResult> {
         env.PRIVATE_SUBMISSION_REQUIRED && env.PRIVATE_SUBMISSION_ATTESTED;
       add("private_submission_rpc_attested", submissionRpcOk, `chainId=${privateNetwork.chainId.toString()} dedicatedAndAttested=${submissionRpcOk}`);
     } catch (error) {
-      add("private_submission_rpc_attested", false, error instanceof Error ? error.message : String(error));
+      add("private_submission_rpc_attested", false, safeProviderFailure(error));
     }
   }
 
