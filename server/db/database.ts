@@ -1,6 +1,9 @@
 import crypto from 'crypto';
 import Decimal from 'decimal.js';
 import bcrypt from 'bcryptjs';
+import { config } from '../config';
+import { createAuditHash } from './auditHash';
+import { PostgresAegisDatabase } from './postgresDatabase';
 
 // Configure Decimal precision (36 significant digits, 18 decimal places for crypto math)
 Decimal.set({ precision: 36, rounding: Decimal.ROUND_HALF_UP });
@@ -137,7 +140,54 @@ export interface ReconciliationReportRow {
   created_at: string;
 }
 
-class AegisProductionDatabase {
+export interface AuditLogParams {
+  event_type: string;
+  user_id?: string | null;
+  user_email?: string | null;
+  user_role: string;
+  ip_address: string;
+  user_agent?: string | null;
+  action: string;
+  details_json: Record<string, any>;
+}
+
+export interface LedgerTransactionParams {
+  bucket_from: 'OPERATING' | 'INSURANCE_RISK' | 'COLD_TREASURY' | 'REINVESTMENT' | 'EXTERNAL_DEPOSIT' | 'STRATEGY_PROFIT';
+  bucket_to: 'OPERATING' | 'INSURANCE_RISK' | 'COLD_TREASURY' | 'REINVESTMENT' | 'EXTERNAL_WITHDRAWAL';
+  token_symbol: string;
+  token_amount: string | number;
+  usd_value: string | number;
+  memo: string;
+  auth_policy: string;
+  performed_by_user_id: string;
+  idempotency_key?: string;
+}
+
+export interface WithdrawNetProfitParams {
+  amountUsd: number;
+  destinationAddress: string;
+  userId: string;
+  userEmail: string;
+  userRole: string;
+  memo?: string;
+}
+
+export interface TreasurySummary {
+  operatingReserveUsd: number;
+  riskReserveUsd: number;
+  coreTreasuryUsd: number;
+  strategyReinvestmentUsd: number;
+  totalReserveUsd: number;
+  operatingReservePct: number;
+  riskReservePct: number;
+  treasuryPct: number;
+  reinvestmentPct: number;
+  reservesList: TreasuryReserveRow[];
+}
+
+export type DatabaseMaybePromise<T> = T | Promise<T>;
+
+export class AegisDemoDatabase {
   private users: Map<string, UserRow> = new Map();
   private reserves: Map<string, TreasuryReserveRow> = new Map();
   private ledger: TreasuryLedgerRow[] = [];
@@ -149,11 +199,9 @@ class AegisProductionDatabase {
   private reconciliationReports: ReconciliationReportRow[] = [];
   private lastAuditHash: string = '0000000000000000000000000000000000000000000000000000000000000000';
   private initialized: boolean = false;
+  private emergencyPaused = false;
 
   constructor() {
-    if (process.env.NODE_ENV === 'production') {
-      throw new Error('Production startup blocked: the current database is an in-memory demo store with synthetic balances and no PostgreSQL adapter.');
-    }
     this.seedInitialProductionState();
   }
 
@@ -555,34 +603,22 @@ class AegisProductionDatabase {
   // ----------------------------------------------------
   // AUDIT LOGGING ENGINE (IMMUTABLE HASH CHAINING)
   // ----------------------------------------------------
-  public recordAuditLogInternal(params: {
-    event_type: string;
-    user_id?: string | null;
-    user_email?: string | null;
-    user_role: string;
-    ip_address: string;
-    user_agent?: string | null;
-    action: string;
-    details_json: Record<string, any>;
-  }): AuditLogRow {
+  public recordAuditLogInternal(params: AuditLogParams): AuditLogRow {
     const prevHash = this.lastAuditHash;
     const eventUuid = crypto.randomUUID();
     const createdAt = new Date().toISOString();
     
-    // Compute SHA-256 HMAC of (prevHash + payload)
-    const payloadToHash = JSON.stringify({
-      prevHash,
-      eventUuid,
-      eventType: params.event_type,
-      userId: params.user_id,
-      userRole: params.user_role,
+    const currentHash = createAuditHash({
+      prev_hash: prevHash,
+      event_uuid: eventUuid,
+      event_type: params.event_type,
+      user_id: params.user_id || null,
+      user_role: params.user_role,
       action: params.action,
-      ipAddress: params.ip_address,
-      details: params.details_json,
-      createdAt
+      ip_address: params.ip_address,
+      details_json: params.details_json,
+      created_at: createdAt
     });
-
-    const currentHash = crypto.createHash('sha256').update(payloadToHash).digest('hex');
     this.lastAuditHash = currentHash;
 
     const logEntry: AuditLogRow = {
@@ -623,19 +659,17 @@ class AegisProductionDatabase {
         return { isValid: false, verifiedCount: i, brokenAtId: entry.id };
       }
 
-      const payloadToHash = JSON.stringify({
-        prevHash: entry.prev_hash,
-        eventUuid: entry.event_uuid,
-        eventType: entry.event_type,
-        userId: entry.user_id,
-        userRole: entry.user_role,
+      const computed = createAuditHash({
+        prev_hash: entry.prev_hash,
+        event_uuid: entry.event_uuid,
+        event_type: entry.event_type,
+        user_id: entry.user_id,
+        user_role: entry.user_role,
         action: entry.action,
-        ipAddress: entry.ip_address,
-        details: entry.details_json,
-        createdAt: entry.created_at
+        ip_address: entry.ip_address,
+        details_json: entry.details_json,
+        created_at: entry.created_at
       });
-
-      const computed = crypto.createHash('sha256').update(payloadToHash).digest('hex');
       if (computed !== entry.current_hash) {
         return { isValid: false, verifiedCount: i, brokenAtId: entry.id };
       }
@@ -700,7 +734,7 @@ class AegisProductionDatabase {
   // ----------------------------------------------------
   // TREASURY & LEDGER EXACT ARITHMETIC
   // ----------------------------------------------------
-  public getTreasurySummary() {
+  public getTreasurySummary(): TreasurySummary {
     let totalOperating = new Decimal(0);
     let totalRisk = new Decimal(0);
     let totalCold = new Decimal(0);
@@ -740,17 +774,7 @@ class AegisProductionDatabase {
     return this.ledger.slice(0, limit);
   }
 
-  public executeLedgerTransaction(params: {
-    bucket_from: 'OPERATING' | 'INSURANCE_RISK' | 'COLD_TREASURY' | 'REINVESTMENT' | 'EXTERNAL_DEPOSIT' | 'STRATEGY_PROFIT';
-    bucket_to: 'OPERATING' | 'INSURANCE_RISK' | 'COLD_TREASURY' | 'REINVESTMENT' | 'EXTERNAL_WITHDRAWAL';
-    token_symbol: string;
-    token_amount: string | number;
-    usd_value: string | number;
-    memo: string;
-    auth_policy: string;
-    performed_by_user_id: string;
-    idempotency_key?: string;
-  }): TreasuryLedgerRow {
+  public executeLedgerTransaction(params: LedgerTransactionParams): TreasuryLedgerRow {
     const amountDec = new Decimal(params.token_amount);
     const usdDec = new Decimal(params.usd_value);
 
@@ -819,14 +843,7 @@ class AegisProductionDatabase {
   // ----------------------------------------------------
   // ZERO-FRICTION NET PROFIT WITHDRAWAL PROTOCOL
   // ----------------------------------------------------
-  public withdrawNetProfit(params: {
-    amountUsd: number;
-    destinationAddress: string;
-    userId: string;
-    userEmail: string;
-    userRole: string;
-    memo?: string;
-  }) {
+  public withdrawNetProfit(params: WithdrawNetProfitParams) {
     const amountDec = new Decimal(params.amountUsd);
     if (amountDec.lessThanOrEqualTo(0)) {
       throw new Error('Withdrawal amount must be strictly positive');
@@ -896,7 +913,7 @@ class AegisProductionDatabase {
   // ----------------------------------------------------
   // COLLATERAL & RISK
   // ----------------------------------------------------
-  public getCollateralPositions() {
+  public getCollateralPositions(): any[] {
     return Array.from(this.positions.values()).map(p => {
       const colAmt = new Decimal(p.collateral_amount);
       const colPrice = new Decimal(p.collateral_price_usd);
@@ -984,7 +1001,23 @@ class AegisProductionDatabase {
   }
 
   public saveIdempotencyRecord(rec: IdempotencyRow) {
-    this.idempotencyStore.set(rec.idempotency_key, rec);
+    const current = this.getIdempotencyRecord(rec.idempotency_key);
+    if (!current) {
+      this.idempotencyStore.set(rec.idempotency_key, rec);
+      return true;
+    }
+    if (current.response_status === 102 && rec.response_status !== 102 && current.request_hash === rec.request_hash && current.endpoint === rec.endpoint) {
+      this.idempotencyStore.set(rec.idempotency_key, rec);
+      return true;
+    }
+    return false;
+  }
+
+  public deleteIdempotencyRecord(key: string, requestHash: string) {
+    const current = this.idempotencyStore.get(key);
+    if (current?.response_status === 102 && current.request_hash === requestHash) {
+      this.idempotencyStore.delete(key);
+    }
   }
 
   // ----------------------------------------------------
@@ -1035,6 +1068,54 @@ class AegisProductionDatabase {
     }
     return this.reconciliationReports.slice(0, limit);
   }
+
+  public getEmergencyPaused(): boolean {
+    return this.emergencyPaused;
+  }
+
+  public setEmergencyPaused(paused: boolean, params: { user: { id: string; email: string; role: string; ip: string }; reason: string }): boolean {
+    this.emergencyPaused = paused;
+    this.recordAuditLogInternal({
+      event_type: 'EMERGENCY_KILLSWITCH_TRIGGER',
+      user_id: params.user.id,
+      user_email: params.user.email,
+      user_role: params.user.role,
+      ip_address: params.user.ip,
+      action: paused ? 'ACTIVATED_GLOBAL_EMERGENCY_KILLSWITCH' : 'DEACTIVATED_GLOBAL_EMERGENCY_KILLSWITCH',
+      details_json: { reason: params.reason, state: paused }
+    });
+    return paused;
+  }
 }
 
-export const db = new AegisProductionDatabase();
+export interface AegisDatabase {
+  initialize?: () => Promise<void>;
+  close?: () => Promise<void>;
+  recordAuditLogInternal(params: AuditLogParams): DatabaseMaybePromise<AuditLogRow>;
+  getAuditLogs(limit?: number, eventType?: string): DatabaseMaybePromise<AuditLogRow[]>;
+  verifyAuditChainIntegrity(): DatabaseMaybePromise<{ isValid: boolean; verifiedCount: number; brokenAtId: number | null }>;
+  getUserByEmail(email: string): DatabaseMaybePromise<UserRow | undefined>;
+  getUserById(id: string): DatabaseMaybePromise<UserRow | undefined>;
+  updateUserLoginSuccess(userId: string): DatabaseMaybePromise<void>;
+  registerFailedLogin(email: string, maxAttempts?: number, lockoutMinutes?: number): DatabaseMaybePromise<{ isLocked: boolean; remainingAttempts: number }>;
+  getAllUsers(): DatabaseMaybePromise<Array<Omit<UserRow, 'password_hash' | 'totp_secret'>>>;
+  getTreasurySummary(): DatabaseMaybePromise<TreasurySummary>;
+  getLedgerEntries(limit?: number): DatabaseMaybePromise<TreasuryLedgerRow[]>;
+  executeLedgerTransaction(params: LedgerTransactionParams): DatabaseMaybePromise<TreasuryLedgerRow>;
+  withdrawNetProfit(params: WithdrawNetProfitParams): DatabaseMaybePromise<any>;
+  getCollateralPositions(): DatabaseMaybePromise<any[]>;
+  getStrategies(): DatabaseMaybePromise<QuantStrategyRow[]>;
+  getCircuitBreakers(): DatabaseMaybePromise<CircuitBreakerRow[]>;
+  toggleCircuitBreaker(id: string, user: { id: string; email: string; role: string; ip: string }): DatabaseMaybePromise<CircuitBreakerRow>;
+  getIdempotencyRecord(key: string): DatabaseMaybePromise<IdempotencyRow | undefined>;
+  saveIdempotencyRecord(record: IdempotencyRow): DatabaseMaybePromise<boolean>;
+  deleteIdempotencyRecord(key: string, requestHash: string): DatabaseMaybePromise<void>;
+  runReconciliationAudit(auditorName?: string): DatabaseMaybePromise<ReconciliationReportRow>;
+  getReconciliationReports(limit?: number): DatabaseMaybePromise<ReconciliationReportRow[]>;
+  getEmergencyPaused(): DatabaseMaybePromise<boolean>;
+  setEmergencyPaused(paused: boolean, params: { user: { id: string; email: string; role: string; ip: string }; reason: string }): DatabaseMaybePromise<boolean>;
+}
+
+export const db: AegisDatabase = config.NODE_ENV === 'production'
+  ? new PostgresAegisDatabase()
+  : new AegisDemoDatabase();

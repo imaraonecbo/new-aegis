@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken';
 import { config } from '../config';
 import { db, UserRow } from '../db/database';
 import { logger } from './logger';
+import { asyncHandler } from './asyncHandler';
 
 export interface AuthenticatedUser {
   id: string;
@@ -37,7 +38,7 @@ export function generateJwtToken(user: UserRow): string {
 }
 
 // Authentication extraction middleware (Supports cookies & Bearer Authorization header)
-export function authenticateToken(req: Request, res: Response, next: NextFunction) {
+export const authenticateToken = asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
   let token: string | undefined;
 
   // 1. Check httpOnly cookie
@@ -74,7 +75,7 @@ export function authenticateToken(req: Request, res: Response, next: NextFunctio
     }
 
     // Verify user still exists in database and is not locked
-    const userInDb = db.getUserById(decoded.id);
+    const userInDb = await db.getUserById(decoded.id);
     if (!userInDb) {
       return res.status(401).json({ error: 'USER_NOT_FOUND', message: 'User account no longer exists.' });
     }
@@ -88,17 +89,17 @@ export function authenticateToken(req: Request, res: Response, next: NextFunctio
 
     req.user = decoded;
     next();
-  } catch (err: any) {
-    logger.security('Invalid JWT token received', { error: err.message, ip: req.ip });
+  } catch {
+    logger.security('Invalid JWT token received', { ip: req.ip });
     return res.status(401).json({
       error: 'INVALID_TOKEN',
       message: 'Authentication token is invalid or expired.'
     });
   }
-}
+});
 
 // Optional Auth (For public read routes that can upgrade permissions if logged in)
-export function optionalAuth(req: Request, res: Response, next: NextFunction) {
+export const optionalAuth = asyncHandler(async (req: Request, _res: Response, next: NextFunction) => {
   let token: string | undefined;
 
   if (req.cookies && req.cookies.aegis_jwt) {
@@ -110,32 +111,37 @@ export function optionalAuth(req: Request, res: Response, next: NextFunction) {
   if (token) {
     try {
       const decoded = jwt.verify(token, config.JWT_SECRET) as AuthenticatedUser;
-      req.user = decoded;
+      const sessionAgeMinutes = (Date.now() - decoded.issuedAt) / (1000 * 60);
+      const userInDb = sessionAgeMinutes <= config.SESSION_TIMEOUT_MINUTES
+        ? await db.getUserById(decoded.id)
+        : undefined;
+      const isLocked = Boolean(userInDb?.locked_until && new Date(userInDb.locked_until).getTime() > Date.now());
+      if (userInDb && !isLocked && userInDb.role === decoded.role) {
+        req.user = { ...decoded, email: userInDb.email, fullName: userInDb.full_name };
+      }
     } catch {
       // Ignore token error for optional auth
     }
   }
 
-  // Default to system viewer if not logged in
-  if (!req.user) {
-    req.user = {
-      id: 'usr_viewer_05',
-      email: 'viewer@aegisquant.finance',
-      role: 'VIEWER',
-      fullName: 'Institutional LP Viewer',
-      sessionId: 'sess_default_viewer',
-      issuedAt: Date.now()
-    };
-  }
-
   next();
-}
+});
 
 // RBAC Role Enforcement Middleware
 export function requireRoles(allowedRoles: Array<'ADMIN' | 'RISK_MANAGER' | 'OPERATOR' | 'AUDITOR' | 'VIEWER'>) {
-  return (req: Request, res: Response, next: NextFunction) => {
+  return asyncHandler(async (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) {
-      return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Authentication required' });
+      if (!allowedRoles.includes('VIEWER')) {
+        return res.status(401).json({ error: 'UNAUTHORIZED', message: 'Authentication required' });
+      }
+      req.user = {
+        id: '',
+        email: '',
+        role: 'VIEWER',
+        fullName: 'Public Viewer',
+        sessionId: 'sess_public_viewer',
+        issuedAt: Date.now()
+      };
     }
 
     if (!allowedRoles.includes(req.user.role)) {
@@ -146,7 +152,7 @@ export function requireRoles(allowedRoles: Array<'ADMIN' | 'RISK_MANAGER' | 'OPE
         path: req.path
       });
 
-      db.recordAuditLogInternal({
+      await db.recordAuditLogInternal({
         event_type: 'UNAUTHORIZED_ACCESS_ATTEMPT',
         user_id: req.user.id,
         user_email: req.user.email,
@@ -166,7 +172,7 @@ export function requireRoles(allowedRoles: Array<'ADMIN' | 'RISK_MANAGER' | 'OPE
     }
 
     next();
-  };
+  });
 }
 
 // 2FA / TOTP Check for Sensitive Operations (e.g. emergency pause, withdrawals, profit distributions)

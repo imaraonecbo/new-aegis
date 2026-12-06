@@ -6,6 +6,7 @@ import { requireRoles, require2FA } from '../middleware/auth';
 import { financialTxRateLimiter } from '../middleware/security';
 import { logger } from '../middleware/logger';
 import { autonomousEngine } from '../services/autonomousSettlementEngine';
+import { asyncHandler } from '../middleware/asyncHandler';
 
 const router = Router();
 
@@ -17,10 +18,10 @@ const requireDemoModeWrites = (_req: Request, res: Response, next: NextFunction)
   });
 };
 
-router.get('/summary', (req: Request, res: Response) => {
-  const summary = db.getTreasurySummary();
+router.get('/summary', asyncHandler(async (req: Request, res: Response) => {
+  const summary = await db.getTreasurySummary();
   res.json(summary);
-});
+}));
 
 router.get('/autonomous-engine', (req: Request, res: Response) => {
   const status = autonomousEngine.getStatus();
@@ -43,7 +44,7 @@ const triggerEngineSchema = z.object({
   trigger: z.string().default('EVENT_DRIVEN_YIELD_CAPTURE')
 });
 
-router.post('/autonomous-engine/trigger', requireRoles(['ADMIN']), requireDemoModeWrites, (req: Request, res: Response) => {
+router.post('/autonomous-engine/trigger', requireRoles(['ADMIN']), requireDemoModeWrites, asyncHandler(async (req: Request, res: Response) => {
   const parse = triggerEngineSchema.safeParse(req.body);
   if (!parse.success) {
     return res.status(400).json({ error: 'VALIDATION_ERROR', details: parse.error.flatten().fieldErrors });
@@ -52,7 +53,7 @@ router.post('/autonomous-engine/trigger', requireRoles(['ADMIN']), requireDemoMo
   const { grossYieldUsd, sourceStrategy, trigger } = parse.data;
 
   try {
-    const result = autonomousEngine.executeSettlement({
+    const result = await autonomousEngine.executeSettlement({
       grossYieldUsd,
       sourceStrategy,
       trigger
@@ -61,13 +62,13 @@ router.post('/autonomous-engine/trigger', requireRoles(['ADMIN']), requireDemoMo
     res.json({
       status: 'AUTONOMOUS_SETTLEMENT_SUCCESS',
       message: 'Zero-touch deterministic settlement executed headlessly without manual approvals.',
-      updated_treasury: db.getTreasurySummary()
+      updated_treasury: await db.getTreasurySummary()
     });
   } catch (err: any) {
     logger.error('Autonomous settlement trigger error', err);
     res.status(500).json({ error: 'AUTONOMOUS_SETTLEMENT_FAILED', message: err.message });
   }
-});
+}));
 
 const withdrawNetProfitSchema = z.object({
   amountUsd: z.number().positive('Withdrawal amount must be greater than zero'),
@@ -75,7 +76,7 @@ const withdrawNetProfitSchema = z.object({
   memo: z.string().max(255).optional()
 });
 
-router.post('/withdraw-net-profit', financialTxRateLimiter, requireRoles(['ADMIN']), requireDemoModeWrites, (req: Request, res: Response) => {
+router.post('/withdraw-net-profit', financialTxRateLimiter, requireRoles(['ADMIN']), requireDemoModeWrites, asyncHandler(async (req: Request, res: Response) => {
   const parse = withdrawNetProfitSchema.safeParse(req.body);
   if (!parse.success) {
     return res.status(400).json({ error: 'VALIDATION_ERROR', details: parse.error.flatten().fieldErrors });
@@ -85,7 +86,7 @@ router.post('/withdraw-net-profit', financialTxRateLimiter, requireRoles(['ADMIN
   const user = req.user!;
 
   try {
-    const result = db.withdrawNetProfit({
+    const result = await db.withdrawNetProfit({
       amountUsd,
       destinationAddress,
       userId: user.id,
@@ -97,18 +98,18 @@ router.post('/withdraw-net-profit', financialTxRateLimiter, requireRoles(['ADMIN
     res.json({
       status: 'WITHDRAWAL_EXECUTED',
       message: `Withdrawal of ${amountUsd.toLocaleString(undefined, { minimumFractionDigits: 2 })} executed successfully.`,
-      updated_treasury: db.getTreasurySummary()
+      updated_treasury: await db.getTreasurySummary()
     });
   } catch (err: any) {
     res.status(400).json({ error: 'WITHDRAWAL_FAILED', message: err.message });
   }
-});
+}));
 
-router.get('/ledger', (req: Request, res: Response) => {
+router.get('/ledger', asyncHandler(async (req: Request, res: Response) => {
   const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 50));
-  const ledger = db.getLedgerEntries(limit);
+  const ledger = await db.getLedgerEntries(limit);
   res.json({ ledger });
-});
+}));
 
 const allocationSchema = z.object({
   realizedProfitUsd: z.number().positive('Profit amount must be greater than zero'),
@@ -208,7 +209,7 @@ router.post(
   requireRoles(['ADMIN', 'RISK_MANAGER']),
   requireDemoModeWrites,
   require2FA,
-  (req: Request, res: Response) => {
+  asyncHandler(async (req: Request, res: Response) => {
     const parse = routeProfitSchema.safeParse(req.body);
     if (!parse.success) {
       return res.status(400).json({ error: 'VALIDATION_ERROR', details: parse.error.flatten().fieldErrors });
@@ -237,7 +238,7 @@ router.post(
     for (const b of buckets) {
       if (b.pct > 0) {
         const amt = profitDec.times(b.pct).dividedBy(100);
-        const entry = db.executeLedgerTransaction({
+        const entry = await db.executeLedgerTransaction({
           bucket_from: 'STRATEGY_PROFIT',
           bucket_to: b.type,
           token_symbol: 'USDC',
@@ -252,7 +253,7 @@ router.post(
       }
     }
 
-    db.recordAuditLogInternal({
+    await db.recordAuditLogInternal({
       event_type: 'TREASURY_PROFIT_ROUTED',
       user_id: user.id,
       user_email: user.email,
@@ -273,7 +274,7 @@ router.post(
       userEmail: user.email
     });
 
-    const updatedSummary = db.getTreasurySummary();
+    const updatedSummary = await db.getTreasurySummary();
 
     res.json({
       status: 'PROFIT_ROUTED_SUCCESS',
@@ -281,7 +282,7 @@ router.post(
       transactions: generatedTxs,
       updated_treasury: updatedSummary
     });
-  }
+  })
 );
 
 const depositSchema = z.object({
@@ -290,7 +291,7 @@ const depositSchema = z.object({
   memo: z.string().max(255).optional(),
 });
 
-router.post('/deposit', financialTxRateLimiter, requireRoles(['ADMIN', 'OPERATOR']), requireDemoModeWrites, (req: Request, res: Response) => {
+router.post('/deposit', financialTxRateLimiter, requireRoles(['ADMIN', 'OPERATOR']), requireDemoModeWrites, asyncHandler(async (req: Request, res: Response) => {
   const parse = depositSchema.safeParse(req.body);
   if (!parse.success) {
     return res.status(400).json({ error: 'VALIDATION_ERROR', details: parse.error.flatten().fieldErrors });
@@ -300,7 +301,7 @@ router.post('/deposit', financialTxRateLimiter, requireRoles(['ADMIN', 'OPERATOR
   const user = req.user!;
   const idempotencyKey = (req.headers['idempotency-key'] as string) || `IDEM_DEP_${Date.now()}`;
 
-  const entry = db.executeLedgerTransaction({
+  const entry = await db.executeLedgerTransaction({
     bucket_from: 'EXTERNAL_DEPOSIT',
     bucket_to: bucket,
     token_symbol: 'USDC',
@@ -312,7 +313,7 @@ router.post('/deposit', financialTxRateLimiter, requireRoles(['ADMIN', 'OPERATOR
     idempotency_key: idempotencyKey
   });
 
-  db.recordAuditLogInternal({
+  await db.recordAuditLogInternal({
     event_type: 'TREASURY_DEPOSIT',
     user_id: user.id,
     user_email: user.email,
@@ -325,24 +326,24 @@ router.post('/deposit', financialTxRateLimiter, requireRoles(['ADMIN', 'OPERATOR
   res.json({
       status: 'DEPOSIT_EXECUTED',
           message: `Deposit of ${amountUsd.toLocaleString(undefined, { minimumFractionDigits: 2 })} executed successfully.`,
-      updated_treasury: db.getTreasurySummary()
+      updated_treasury: await db.getTreasurySummary()
     });
-    });
+}));
 
 
 
 
 
-router.get('/reconciliation', (req: Request, res: Response) => {
-  const reports = db.getReconciliationReports(10);
+router.get('/reconciliation', asyncHandler(async (req: Request, res: Response) => {
+  const reports = await db.getReconciliationReports(10);
   res.json({ reports });
-});
+}));
 
 router.post('/audit/reconciliation', requireRoles(['ADMIN', 'AUDITOR']), requireDemoModeWrites, async (req, res) => {
   try {
     const user = (req as any).user || { role: 'admin', email: 'system@aegis.quant' };
     const auditName = `MANUAL_AUDIT_BY_${user.role}_${user.email}`;
-    const report = db.runReconciliationAudit(auditName);
+    const report = await db.runReconciliationAudit(auditName);
     return res.json({ success: true, report });
   } catch (error: any) {
     return res.status(500).json({ error: error.message });

@@ -9,7 +9,9 @@ This repair pass hardened the preview and ran the checks available in this works
 ## Changes in this repair pass
 
 - The real-fork test fixture now creates one Hardhat EDR context per test and passes that same provider to funding and impersonation helpers. This addresses the prior fixture’s separate-provider state mismatch, but the external fork tests could not reach their RPC provider, so the fix is not yet proven against live fork state.
-- Production server startup now fails closed while the database implementation is still an in-memory store with synthetic balances. Treasury writes require an explicit local demo opt-in; login and sensitive actions fail closed without a TOTP verifier.
+- Added a PostgreSQL production adapter. Production startup now requires `DATABASE_URL`, certificate-validated TLS, matching checksums for all checked-in migrations, and a valid audit hash chain. The seeded in-memory database is limited to development/test. No live database connection was attempted in this pass.
+- Added explicit transactional migrations and one-time initial-admin provisioning commands. The production image includes their bundles and SQL migration files. Treasury writes remain disabled until a confirmed on-chain settlement provider and TOTP verifier exist.
+- JWT roles are checked against the current PostgreSQL user row on requests. Financial idempotency keys are reserved before request execution, owner-scoped, and replayed only for the same method, route, and body.
 - Live trading requires the default-off `AEGIS_CONFIRM_LIVE_TRADING=true` gate in addition to the engine flags and readiness checks. Deployment and router-configuration scripts require separate confirmation flags and verify their target chain.
 - Removed seeded source-code passwords, shared TOTP secrets, static two-factor codes, demo role switching by default, fake bearer tokens, and misleading production/SOC 2 labels.
 - Backtest and execution-pipeline endpoints no longer fabricate returns, gas estimates, confirmations, or audit commits. They return `503` until real data and simulation services are connected. The UI reports preview status and starts with zero execution steps completed.
@@ -22,9 +24,9 @@ This repair pass hardened the preview and ran the checks available in this works
 | Check | Result | Evidence |
 |---|---|---|
 | `npm run lint` | PASS | Exit code 0 |
-| `npm run build:app` | PASS | Vite production UI and ESM server bundle built; 2,278 modules transformed; `dist/server.js` is 84,343 bytes and passes `node --check` |
+| UI + server build | PASS | Vite transformed 2,278 modules with its environment directory redirected away from `.env`; server, migration, and admin-bootstrap bundles built; all three pass `node --check` |
 | `npx tsc --noEmit -p tsconfig.aa.json` | PASS | Exit code 0 |
-| Server TypeScript check (`tsc --noEmit ... server.ts`) | PASS | Exit code 0 |
+| Server TypeScript check (ES2022, ESNext/Bundler resolution) | PASS | Exit code 0 for server, database adapter, routes, middleware, and CLI scripts |
 | `npm run contract:test -- --no-compile` | PASS | 24 passing on local Hardhat EDR; existing artifacts used |
 | `npm run build:ui` | PASS | Exit code 0; no chunk-size warning after splitting; entry bundle 215.98 kB (67.79 kB gzip), largest page chunk 373.10 kB (109.57 kB gzip) |
 | `npm ls --depth=0` | PASS | Exit code 0; installed top-level dependencies resolve |
@@ -33,6 +35,7 @@ This repair pass hardened the preview and ran the checks available in this works
 | Arbitrum real-fork suite | BLOCKED | Rerun with `--no-compile` reached Mocha: 0 passing, 6 failing. Each failed while creating the fork connection with `Request failed after 9 retries`, before the fixture or assertions ran. A direct, read-only request to the public Arbitrum RPC was also blocked/timed out. |
 | Solidity compile | BLOCKED | Hardhat `HHE905`: could not download the compiler version list |
 | Docker image build | BLOCKED | Docker CLI could not connect to `//./pipe/docker_engine`; no Docker daemon is available in this workspace |
+| PostgreSQL migration/startup integration | NOT RUN | No isolated PostgreSQL service was available or accessed; migration SQL and TLS startup behavior are compile-checked only |
 | `npm audit --omit=dev` | BLOCKED | npm advisory bulk endpoint returned an error; no vulnerability result was produced. The system npm log directory was also not writable. |
 | Daybreak security scan | BLOCKED | Daybreak bootstrap returned `access: denied`; the opener returned no setup or scan data, so no scan was launched. |
 
@@ -50,14 +53,16 @@ The Windows Codex process environment caused Node `os.userInfo()` to fail with `
 | Curve Router NG | Not implemented | No verified quote or execution adapter is connected. |
 | Market scanner | Partial, read-only | Uniswap V3 quote/depth and Aave rate readers exist. Scanner output is not evidence that an opportunity remains profitable or executable at submission time. |
 | ERC-4337 gasless execution | Disabled/fail-closed | Account-abstraction code exists, but the live execution receipt and realized-P&L reconciliation path is not integrated. |
-| Backend storage and identity | Demo/preview only | SQL schema files exist, but the server uses a synchronous in-memory store; production startup is blocked. No operational TOTP enrollment, recovery, or production IAM flow exists. |
+| Backend storage and identity | PostgreSQL adapter implemented; staging-unverified | Production selects PostgreSQL, validates schema checksums and the audit chain, and provisions no synthetic users or balances. A one-time bootstrap command creates the first administrator. No staging database was connected; TOTP enrollment/recovery and broader IAM operations remain unavailable. |
 
 These are source-level implementation classifications, not protocol security or mainnet readiness claims.
 
+The PostgreSQL adapter uses one checked-out client per transaction. It enforces TLS certificate validation and rejects connection-string SSL overrides because node-postgres documents that SSL URL parameters can replace programmatic SSL options. Pool sizing must account for all service instances ([SSL configuration](https://node-postgres.com/features/ssl), [pool API](https://node-postgres.com/apis/pool), [pool sizing](https://node-postgres.com/guides/pool-sizing)).
+
 ## Production blockers
 
-1. **Persistence:** `server/db/database.ts` is still an in-memory demo database. `DATABASE_URL` does not make this implementation persistent. The server refuses `NODE_ENV=production` startup until a real database adapter and migrations are implemented.
-2. **Authentication:** There is no TOTP verifier or enrollment/recovery flow. TOTP-protected actions and two-factor login currently return `503`. Production IAM, session revocation, and operational account provisioning still need implementation and review.
+1. **Persistence:** The adapter and migration/bootstrap commands are implemented but have not been exercised against an isolated PostgreSQL deployment. Configure a TLS PostgreSQL URL without `sslmode`, `sslcert`, `sslkey`, or `sslrootcert` query parameters; run and verify migrations, provision the initial administrator, and confirm application-role permissions and backup/restore behavior in staging. Pool limits must be sized across all service instances.
+2. **Authentication:** There is no TOTP verifier or enrollment/recovery flow. TOTP-protected actions and two-factor login currently return `503`. Session revocation and ongoing user provisioning still need implementation and review.
 3. **Market data and execution simulation:** Read-only Uniswap V3 quote/depth modules and Aave rate reads exist, but no successful fork execution or target-chain integration check completed. The Camelot adapter is disabled. Backtesting, simulated trade traces, and profitability claims remain unavailable. **Validated liquidity depth, gas/cost, slippage, and expected-return estimates are unknown; no estimates are claimed here.**
 4. **Chain configuration:** The ignored local `.env` contains conflicting `CHAIN_ID` entries. The read-only preflight confirmed the effective selection is Arbitrum Sepolia (`421614`), while the intended live chain is Arbitrum One (`42161`). `.env` remains untouched. Resolve chain selection and verify dedicated read, simulation, and private-submission RPCs before any production review.
 5. **Security assurance:** Neither Daybreak nor npm advisory scanning completed. Independent smart-contract audit, threat review, testnet soak, staging/failover validation, and multisig governance approval remain outstanding. The architecture page now leaves all release gates pending.

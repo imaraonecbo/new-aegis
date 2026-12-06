@@ -4,14 +4,15 @@ import Decimal from 'decimal.js';
 import { db } from '../db/database';
 import { requireRoles, require2FA } from '../middleware/auth';
 import { logger } from '../middleware/logger';
+import { asyncHandler } from '../middleware/asyncHandler';
 
 const router = Router();
 
 // 1. Live Collateral Positions
-router.get('/positions', (req: Request, res: Response) => {
-  const positions = db.getCollateralPositions();
+router.get('/positions', asyncHandler(async (req: Request, res: Response) => {
+  const positions = await db.getCollateralPositions();
   res.json({ positions });
-});
+}));
 
 // 2. Risk Evaluation Endpoint (Institutional Risk Matrix & Kelly Optimizer)
 const riskEvalSchema = z.object({
@@ -127,10 +128,10 @@ router.post('/evaluate', (req: Request, res: Response) => {
 });
 
 // 3. Security Circuit Breakers
-router.get('/circuit-breakers', (req: Request, res: Response) => {
-  const breakers = db.getCircuitBreakers();
+router.get('/circuit-breakers', asyncHandler(async (req: Request, res: Response) => {
+  const breakers = await db.getCircuitBreakers();
   res.json({ breakers });
-});
+}));
 
 const toggleBreakerSchema = z.object({
   id: z.string(),
@@ -141,7 +142,7 @@ router.post(
   '/circuit-breakers/toggle',
   requireRoles(['ADMIN', 'RISK_MANAGER']),
   require2FA,
-  (req: Request, res: Response) => {
+  asyncHandler(async (req: Request, res: Response) => {
     const parse = toggleBreakerSchema.safeParse(req.body);
     if (!parse.success) {
       return res.status(400).json({ error: 'VALIDATION_ERROR', details: parse.error.flatten().fieldErrors });
@@ -151,7 +152,7 @@ router.post(
     const user = req.user!;
 
     try {
-      const updated = db.toggleCircuitBreaker(id, {
+      const updated = await db.toggleCircuitBreaker(id, {
         id: user.id,
         email: user.email,
         role: user.role,
@@ -165,7 +166,7 @@ router.post(
     } catch (e: any) {
       res.status(404).json({ error: 'NOT_FOUND', message: e.message });
     }
-  }
+  })
 );
 
 // 4. Global Emergency Pause (Killswitch)
@@ -175,17 +176,15 @@ const emergencyPauseSchema = z.object({
   twoFactorCode: z.string().optional()
 });
 
-let globalEmergencyPaused = false;
-
-router.get('/emergency-status', (req: Request, res: Response) => {
-  res.json({ isEmergencyPaused: globalEmergencyPaused });
-});
+router.get('/emergency-status', asyncHandler(async (_req: Request, res: Response) => {
+  res.json({ isEmergencyPaused: await db.getEmergencyPaused() });
+}));
 
 router.post(
   '/emergency-pause',
   requireRoles(['ADMIN', 'RISK_MANAGER']),
   require2FA,
-  (req: Request, res: Response) => {
+  asyncHandler(async (req: Request, res: Response) => {
     const parse = emergencyPauseSchema.safeParse(req.body);
     if (!parse.success) {
       return res.status(400).json({ error: 'VALIDATION_ERROR', details: parse.error.flatten().fieldErrors });
@@ -193,16 +192,9 @@ router.post(
 
     const { paused, reason } = parse.data;
     const user = req.user!;
-    globalEmergencyPaused = paused;
-
-    db.recordAuditLogInternal({
-      event_type: 'EMERGENCY_KILLSWITCH_TRIGGER',
-      user_id: user.id,
-      user_email: user.email,
-      user_role: user.role,
-      ip_address: req.ip || '127.0.0.1',
-      action: paused ? 'ACTIVATED_GLOBAL_EMERGENCY_KILLSWITCH' : 'DEACTIVATED_GLOBAL_EMERGENCY_KILLSWITCH',
-      details_json: { reason, state: paused }
+    const currentState = await db.setEmergencyPaused(paused, {
+      user: { id: user.id, email: user.email, role: user.role, ip: req.ip || '127.0.0.1' },
+      reason
     });
 
     logger.security(`EMERGENCY KILLSWITCH ${paused ? 'ACTIVATED' : 'DISARMED'}`, {
@@ -212,11 +204,11 @@ router.post(
     });
 
     res.json({
-      isEmergencyPaused: globalEmergencyPaused,
+      isEmergencyPaused: currentState,
       message: `System emergency killswitch has been ${paused ? 'ACTIVATED (All execution paused)' : 'DEACTIVATED (Normal operations resumed)'}.`,
       timestamp: new Date().toISOString()
     });
-  }
+  })
 );
 
 export default router;

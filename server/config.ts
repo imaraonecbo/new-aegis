@@ -17,9 +17,11 @@ const envSchema = z.object({
   BCRYPT_SALT_ROUNDS: z.coerce.number().default(12),
   
   // Database Configuration
-  DATABASE_URL: z.string().default('postgresql://postgres:postgres@localhost:5432/aegis_quant_db'),
-  DATABASE_POOL_MIN: z.coerce.number().default(2),
-  DATABASE_POOL_MAX: z.coerce.number().default(20),
+  DATABASE_URL: z.preprocess(value => value === '' ? undefined : value, z.string().url()
+    .refine(value => /^postgres(?:ql)?:\/\//i.test(value), 'DATABASE_URL must use the PostgreSQL protocol')
+    .optional()),
+  DATABASE_POOL_MIN: z.coerce.number().int().min(0).max(49).default(0),
+  DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(50).default(10),
   
   // CORS & Security Headers
   CORS_ORIGIN: z.string().default('http://localhost:3000'),
@@ -37,6 +39,13 @@ const envSchema = z.object({
   
   // Sentry / Telemetry
   SENTRY_DSN: z.string().optional(),
+}).superRefine((value, context) => {
+  if (value.NODE_ENV === 'production' && !value.DATABASE_URL) {
+    context.addIssue({ code: 'custom', path: ['DATABASE_URL'], message: 'DATABASE_URL is required in production' });
+  }
+  if (value.DATABASE_POOL_MIN > value.DATABASE_POOL_MAX) {
+    context.addIssue({ code: 'custom', path: ['DATABASE_POOL_MIN'], message: 'DATABASE_POOL_MIN cannot exceed DATABASE_POOL_MAX' });
+  }
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;
@@ -45,7 +54,7 @@ function loadAndValidateConfig(): EnvConfig {
   const parsed = envSchema.safeParse(process.env);
   
   if (!parsed.success) {
-    const errorDetails = parsed.error.format();
+    const errorDetails = parsed.error.issues.map(issue => `${issue.path.join('.') || 'environment'} (${issue.code})`).join(', ');
     console.error('❌ [FATAL] Environment Configuration Validation Failed:', JSON.stringify(errorDetails, null, 2));
     if (process.env.NODE_ENV === 'production') {
       throw new Error(`Critical environment variables missing or invalid: ${JSON.stringify(errorDetails)}`);

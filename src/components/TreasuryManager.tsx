@@ -631,7 +631,7 @@ export const TreasuryManager: React.FC = () => {
         <div className="p-5 border-b border-slate-800 flex items-center justify-between">
           <div>
             <h3 className="font-bold text-sm text-white">Immutable Double-Entry Ledger Journal</h3>
-            <p className="text-xs text-slate-400">Cryptographically verifiable transactions with HMAC-SHA256 audit hashes</p>
+            <p className="text-xs text-slate-400">Cryptographically verifiable transactions with SHA-256 audit hashes</p>
           </div>
           <span className="px-2.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/20 text-cyan-400 text-xs font-mono font-bold">
             {ledgerEntries.length} Recorded Ledger Entries

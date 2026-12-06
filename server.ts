@@ -28,6 +28,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 async function startServer() {
+  if (config.NODE_ENV === 'production') await db.initialize();
+
   const app = express();
   const PORT = config.PORT;
 
@@ -49,9 +51,9 @@ async function startServer() {
   // 5. Rate Limiting on API endpoints
   app.use('/api', generalRateLimiter);
 
-  // 6. Idempotency & Auth Context
-  app.use('/api', idempotencyMiddleware);
+  // 6. Auth Context & Idempotency
   app.use('/api', optionalAuth);
+  app.use('/api', idempotencyMiddleware);
 
   // ----------------------------------------------------
   // API ROUTES
@@ -63,7 +65,7 @@ async function startServer() {
       status: 'PREVIEW_ONLY',
       readiness: 'BLOCKED',
       trading_enabled: false,
-      readiness_reason: 'Production database, live market data, and a verified RPC provider are not configured.',
+      readiness_reason: 'Verified live market data, RPC providers, and execution controls are not ready.',
       service: 'AegisQuant Institutional DeFi Engine',
       version: 'unreleased-preview',
       environment: config.NODE_ENV,
@@ -91,16 +93,13 @@ async function startServer() {
   // HOURLY RECONCILIATION CRON INITIALIZER
   // ----------------------------------------------------
   setInterval(() => {
-    try {
-      const report = db.runReconciliationAudit('HOURLY_AUTOMATED_RECONCILIATION_CRON');
+    Promise.resolve(db.runReconciliationAudit('HOURLY_AUTOMATED_RECONCILIATION_CRON')).then((report: any) => {
       logger.audit('Hourly ledger reconciliation completed', {
         reportId: report.id,
         isBalanced: report.is_balanced,
         discrepancy: report.discrepancy_usd
       });
-    } catch (err: any) {
-      logger.error('Error during automated hourly reconciliation cron', err);
-    }
+    }).catch(() => logger.error('Automated hourly reconciliation failed.'));
   }, 60 * 60 * 1000); // Hourly
 
   // ----------------------------------------------------
@@ -143,4 +142,7 @@ async function startServer() {
   });
 }
 
-startServer();
+startServer().catch(() => {
+  console.error('AEGIS server startup failed; verify configuration, database connectivity, and applied migrations.');
+  process.exitCode = 1;
+});

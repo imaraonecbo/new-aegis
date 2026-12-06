@@ -133,11 +133,11 @@ export class AutonomousSettlementEngine {
    *    - Cold Treasury Buffer: 20% of 50% = 10% of Gross
    *    - Strategy Reinvestment: 10% of 50% = 5% of Gross
    */
-  public executeSettlement(params: {
+  public async executeSettlement(params: {
     grossYieldUsd: number;
     sourceStrategy?: string;
     trigger?: string;
-  }): AutonomousSettlementResult {
+  }): Promise<AutonomousSettlementResult> {
     const grossDec = new Decimal(params.grossYieldUsd);
     if (grossDec.lessThanOrEqualTo(0)) {
       throw new Error('Gross yield must be strictly positive');
@@ -161,7 +161,7 @@ export class AutonomousSettlementEngine {
 
     // Execute atomic double-entry ledger transactions
     // Entry A: Net Profit 50% Sweep to Cold Treasury
-    const txNetProfit = db.executeLedgerTransaction({
+    const txNetProfit = await db.executeLedgerTransaction({
       bucket_from: 'STRATEGY_PROFIT',
       bucket_to: 'COLD_TREASURY',
       token_symbol: 'USDC',
@@ -174,7 +174,7 @@ export class AutonomousSettlementEngine {
     });
 
     // Entry B: Operating Reserve (20% of Gross)
-    const txOperating = db.executeLedgerTransaction({
+    const txOperating = await db.executeLedgerTransaction({
       bucket_from: 'STRATEGY_PROFIT',
       bucket_to: 'OPERATING',
       token_symbol: 'USDC',
@@ -187,7 +187,7 @@ export class AutonomousSettlementEngine {
     });
 
     // Entry C: Insurance Risk Reserve (15% of Gross)
-    const txRisk = db.executeLedgerTransaction({
+    const txRisk = await db.executeLedgerTransaction({
       bucket_from: 'STRATEGY_PROFIT',
       bucket_to: 'INSURANCE_RISK',
       token_symbol: 'USDC',
@@ -200,7 +200,7 @@ export class AutonomousSettlementEngine {
     });
 
     // Entry D: Cold Treasury Operational Buffer (10% of Gross)
-    const txColdBuffer = db.executeLedgerTransaction({
+    const txColdBuffer = await db.executeLedgerTransaction({
       bucket_from: 'STRATEGY_PROFIT',
       bucket_to: 'COLD_TREASURY',
       token_symbol: 'USDC',
@@ -213,7 +213,7 @@ export class AutonomousSettlementEngine {
     });
 
     // Entry E: Strategy Reinvestment (5% of Gross)
-    const txReinvest = db.executeLedgerTransaction({
+    const txReinvest = await db.executeLedgerTransaction({
       bucket_from: 'STRATEGY_PROFIT',
       bucket_to: 'REINVESTMENT',
       token_symbol: 'USDC',
@@ -233,7 +233,7 @@ export class AutonomousSettlementEngine {
     const auditHash = `0x${crypto.createHash('sha256').update(`${settlementId}_${grossDec.toString()}_${Date.now()}`).digest('hex')}`;
 
     // Record audit entry
-    db.recordAuditLogInternal({
+    await db.recordAuditLogInternal({
       event_type: 'AUTONOMOUS_SETTLEMENT_EXECUTED',
       user_id: 'usr_admin_01',
       user_email: 'owner@aegisquant.institutional',

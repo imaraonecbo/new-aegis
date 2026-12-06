@@ -147,7 +147,7 @@ export const AuditTrailView: React.FC = () => {
                   : 'CRITICAL WARNING: Tampering Detected in Audit Log Chain'}
               </div>
               <div className="text-xs opacity-80">
-                Verified {verificationResult.records_verified} consecutive cryptographic blocks from Genesis. Algorithm: HMAC-SHA256. Verified at: {new Date(verificationResult.verified_at || '').toLocaleTimeString()}
+                Verified {verificationResult.records_verified} consecutive cryptographic blocks from Genesis. Algorithm: SHA-256. Verified at: {new Date(verificationResult.verified_at || '').toLocaleTimeString()}
               </div>
             </div>
           </div>

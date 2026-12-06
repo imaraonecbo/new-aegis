@@ -97,7 +97,7 @@ export const ApiExplorer: React.FC = () => {
     {
       path: '/api/audit/logs',
       method: 'GET',
-      summary: 'HMAC-SHA256 chained audit entries with cryptographic parent verification hashes.',
+      summary: 'SHA-256 chained audit entries with cryptographic parent verification hashes.',
       defaultBody: ''
     }
   ];

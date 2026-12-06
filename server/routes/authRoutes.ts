@@ -5,6 +5,8 @@ import { db } from '../db/database';
 import { generateJwtToken, AuthenticatedUser, requireRoles } from '../middleware/auth';
 import { authRateLimiter } from '../middleware/security';
 import { logger } from '../middleware/logger';
+import { asyncHandler } from '../middleware/asyncHandler';
+import { config } from '../config';
 
 const router = Router();
 const loginSchema = z.object({
@@ -14,7 +16,7 @@ const loginSchema = z.object({
 });
 
 // POST /api/auth/login
-router.post('/login', authRateLimiter, async (req: Request, res: Response) => {
+router.post('/login', authRateLimiter, asyncHandler(async (req: Request, res: Response) => {
   const parseResult = loginSchema.safeParse(req.body);
   if (!parseResult.success) {
     return res.status(400).json({
@@ -24,7 +26,7 @@ router.post('/login', authRateLimiter, async (req: Request, res: Response) => {
   }
 
   const { email, password } = parseResult.data;
-  const user = db.getUserByEmail(email);
+  const user = await db.getUserByEmail(email);
 
   if (!user) {
     logger.security('Login failed: user not found', { email, ip: req.ip });
@@ -45,12 +47,12 @@ router.post('/login', authRateLimiter, async (req: Request, res: Response) => {
   }
 
   // Verify bcrypt password
-  const isMatch = bcrypt.compareSync(password, user.password_hash);
+  const isMatch = await bcrypt.compare(password, user.password_hash);
   if (!isMatch) {
-    const { isLocked, remainingAttempts } = db.registerFailedLogin(email);
+    const { isLocked, remainingAttempts } = await db.registerFailedLogin(email, config.MAX_LOGIN_ATTEMPTS, config.LOCKOUT_DURATION_MINUTES);
     logger.security('Login failed: incorrect password', { email, remainingAttempts });
 
-    db.recordAuditLogInternal({
+    await db.recordAuditLogInternal({
       event_type: 'AUTH_FAILED',
       user_id: user.id,
       user_email: user.email,
@@ -81,7 +83,7 @@ router.post('/login', authRateLimiter, async (req: Request, res: Response) => {
   }
 
   // Success: reset attempts & generate JWT
-  db.updateUserLoginSuccess(user.id);
+  await db.updateUserLoginSuccess(user.id);
   const token = generateJwtToken(user);
 
   // Set httpOnly secure cookie
@@ -101,7 +103,7 @@ router.post('/login', authRateLimiter, async (req: Request, res: Response) => {
     issuedAt: Date.now()
   };
 
-  db.recordAuditLogInternal({
+  await db.recordAuditLogInternal({
     event_type: 'AUTH_SUCCESS',
     user_id: user.id,
     user_email: user.email,
@@ -121,14 +123,14 @@ router.post('/login', authRateLimiter, async (req: Request, res: Response) => {
     token,
     user: sessionUser
   });
-});
+}));
 
 // POST /api/auth/logout
-router.post('/logout', (req: Request, res: Response) => {
+router.post('/logout', asyncHandler(async (req: Request, res: Response) => {
   res.clearCookie('aegis_jwt');
 
   if (req.user) {
-    db.recordAuditLogInternal({
+    await db.recordAuditLogInternal({
       event_type: 'AUTH_LOGOUT',
       user_id: req.user.id,
       user_email: req.user.email,
@@ -140,10 +142,10 @@ router.post('/logout', (req: Request, res: Response) => {
   }
 
   res.json({ message: 'Logged out successfully' });
-});
+}));
 
 // GET /api/auth/me
-router.get('/me', (req: Request, res: Response) => {
+router.get('/me', asyncHandler(async (req: Request, res: Response) => {
   if (!req.user) {
     // Return default viewer persona
     return res.json({
@@ -160,7 +162,7 @@ router.get('/me', (req: Request, res: Response) => {
     });
   }
 
-  const userInDb = db.getUserById(req.user.id);
+  const userInDb = await db.getUserById(req.user.id);
 
   const permissions = {
     canExecuteTrades: ['ADMIN', 'OPERATOR'].includes(req.user.role),
@@ -182,7 +184,7 @@ router.get('/me', (req: Request, res: Response) => {
     },
     permissions
   });
-});
+}));
 
 // POST /api/auth/switch-role (Convenience endpoint for security testing & role preview)
 const switchRoleSchema = z.object({
@@ -190,15 +192,15 @@ const switchRoleSchema = z.object({
 });
 
 if (process.env.NODE_ENV === 'development' && process.env.AEGIS_DEMO_MODE === 'true') {
-router.post('/switch-role', (req: Request, res: Response) => {
+router.post('/switch-role', asyncHandler(async (req: Request, res: Response) => {
   const parse = switchRoleSchema.safeParse(req.body);
   if (!parse.success) {
     return res.status(400).json({ error: 'INVALID_ROLE', message: 'Target role must be ADMIN, RISK_MANAGER, OPERATOR, AUDITOR, or VIEWER' });
   }
 
-  const users = db.getAllUsers();
+  const users = await db.getAllUsers();
   const targetUser = users.find(u => u.role === parse.data.targetRole) || users[0];
-  const fullUser = db.getUserById(targetUser.id);
+  const fullUser = await db.getUserById(targetUser.id);
 
   if (!fullUser) {
     return res.status(404).json({ error: 'USER_NOT_FOUND' });
@@ -213,7 +215,7 @@ router.post('/switch-role', (req: Request, res: Response) => {
     maxAge: 15 * 60 * 1000
   });
 
-  db.recordAuditLogInternal({
+  await db.recordAuditLogInternal({
     event_type: 'ROLE_SWITCH_DEBUG',
     user_id: fullUser.id,
     user_email: fullUser.email,
@@ -233,14 +235,14 @@ router.post('/switch-role', (req: Request, res: Response) => {
       fullName: fullUser.full_name
     }
   });
-});
+}));
 
 // GET /api/auth/users (IAM user directory - restricted to Admin & Auditor)
 }
 
-router.get('/users', requireRoles(['ADMIN', 'AUDITOR']), (req: Request, res: Response) => {
-  const users = db.getAllUsers();
+router.get('/users', requireRoles(['ADMIN', 'AUDITOR']), asyncHandler(async (req: Request, res: Response) => {
+  const users = await db.getAllUsers();
   res.json({ users });
-});
+}));
 
 export default router;
