@@ -25,7 +25,14 @@ const ZERO_HASH = '0000000000000000000000000000000000000000000000000000000000000
 const REQUIRED_MIGRATIONS = [
   'V1.0.0__aegis_quant_core.sql',
   '20261007_strategy_profit_harvesting.sql',
-  'V1.1.0__production_controls.sql'
+  'V1.1.0__production_controls.sql',
+  'V1.2.0__public_schema_rls.sql'
+];
+const REQUIRED_RLS_TABLES = [
+  'aegis_schema_migrations', 'users', 'treasury_reserves', 'treasury_ledger',
+  'collateral_positions', 'quant_strategies', 'circuit_breakers', 'idempotency_records',
+  'audit_logs', 'reconciliation_reports', 'strategy_performance_metrics',
+  'revenue_sweeps', 'portfolio_regime_allocations', 'system_controls'
 ];
 
 function iso(value: Date | string | null): string | null {
@@ -93,6 +100,18 @@ export class PostgresAegisDatabase {
         if (appliedVersions.get(version) !== expectedChecksum) {
           throw new Error('required migration is missing or has a different checksum');
         }
+      }
+      const rls = await this.pool.query(
+        `SELECT c.relname, c.relrowsecurity
+         FROM pg_class AS c
+         JOIN pg_namespace AS n ON n.oid = c.relnamespace
+         WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p')
+           AND c.relname = ANY($1::text[])`,
+        [REQUIRED_RLS_TABLES]
+      );
+      const enabled = new Map(rls.rows.map((row: { relname: string; relrowsecurity: boolean }) => [row.relname, row.relrowsecurity]));
+      if (REQUIRED_RLS_TABLES.some(tableName => enabled.get(tableName) !== true)) {
+        throw new Error('required row-level security is missing');
       }
       this.initialized = true;
       const auditChain = await this.verifyAuditChainIntegrity();

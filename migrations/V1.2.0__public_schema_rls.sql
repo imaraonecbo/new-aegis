@@ -1,0 +1,14 @@
+ALTER TABLE public.aegis_schema_migrations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.treasury_reserves ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.treasury_ledger ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.collateral_positions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.quant_strategies ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.circuit_breakers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.idempotency_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.reconciliation_reports ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.strategy_performance_metrics ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.revenue_sweeps ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.portfolio_regime_allocations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.system_controls ENABLE ROW LEVEL SECURITY;

@@ -7,7 +7,8 @@ import { securePostgresPoolConfig } from '../server/db/securePoolConfig.js';
 const migrations = [
   'V1.0.0__aegis_quant_core.sql',
   '20261007_strategy_profit_harvesting.sql',
-  'V1.1.0__production_controls.sql'
+  'V1.1.0__production_controls.sql',
+  'V1.2.0__public_schema_rls.sql'
 ];
 
 async function main(): Promise<void> {
