@@ -51,7 +51,7 @@
         "decimal.js": "^10.6.0",
         "dotenv": "^17.2.3",
         "ethers": "^6.17.0",
-        "express": "^4.21.2",
+        "express": "^4.22.3",
         "express-rate-limit": "^8.6.2",
         "helmet": "^8.3.0",
         "jsonwebtoken": "^9.0.3",
@@ -85,5 +85,11 @@
         "esbuild@0.25.12": true,
         "esbuild@0.28.2": true,
         "protobufjs@7.6.6": true
+    },
+    "overrides": {
+        "@alchemy/common": {
+            "zod": "4.6.7"
+        },
+        "ws": "8.23.1"
     }
 }

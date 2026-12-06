@@ -19,6 +19,7 @@ This repair pass hardened the preview and ran the checks available in this works
 - Added tab-level code splitting to reduce the initial UI bundle.
 - The read-only preflight and production smoke-test suppress raw provider/SDK error details, which can contain credential-bearing RPC URLs.
 - Added `.dockerignore` rules to keep environment files, npm credentials, local key/certificate files, and generated state out of Docker build context. The image now builds the frontend and an ESM Node server bundle and starts that bundle at `dist/server.js`; it no longer expects a nonexistent `dist/server.cjs`.
+- Updated Express to 4.22.3, applied patched `ws` 8.23.1 across the runtime tree, and constrained Alchemy's `@alchemy/common` Zod dependency to 4.6.7. Production dependency audit now reports zero advisories. The full development tree still reports Hardhat/Zod 3 and glob/minimatch findings; no unsupported overrides were applied to the Hardhat toolchain.
 
 ## Validation results
 
@@ -37,7 +38,8 @@ This repair pass hardened the preview and ran the checks available in this works
 | Solidity compile | BLOCKED | Hardhat `HHE905`: could not download the compiler version list |
 | Docker image build | BLOCKED | Docker CLI could not connect to `//./pipe/docker_engine`; no Docker daemon is available in this workspace |
 | PostgreSQL migration/startup integration | BLOCKED | Connected Supabase project `new-aegis` exists but is `INACTIVE`; database tools cannot operate on the paused project. It was not resumed, and no database calls or migrations were attempted. |
-| `npm audit --omit=dev` | BLOCKED | npm advisory bulk endpoint returned an error; no vulnerability result was produced. The system npm log directory was also not writable. |
+| `npm audit --omit=dev` | PASS | Public npm advisory endpoint returned zero production dependency findings after Express, `ws`, and Alchemy validator updates. |
+| `npm audit` (all dependencies) | PARTIAL | 18 findings remain in the development toolchain (13 high, 5 moderate), primarily Hardhat's Zod 3 dependencies and glob/minimatch through TypeChain/Mocha. Production-only audit is clean; no incompatible Hardhat overrides were applied. |
 | Daybreak security scan | BLOCKED | Daybreak bootstrap returned `access: denied`; the opener returned no setup or scan data, so no scan was launched. |
 
 The Windows Codex process environment caused Node `os.userInfo()` to fail with `uv_os_get_passwd returned ENOMEM`, and Hardhat could not create its default user AppData path. Temporary process-level workarounds were used for the AEGIS preflight and earlier local tests; all helpers were removed afterward. The fork test itself was not able to establish an EDR connection. No environment file was changed.
@@ -66,7 +68,7 @@ The PostgreSQL adapter uses one checked-out client per transaction. It enforces 
 2. **Authentication:** There is no TOTP verifier or enrollment/recovery flow. TOTP-protected actions and two-factor login currently return `503`. Session revocation and ongoing user provisioning still need implementation and review.
 3. **Market data and execution simulation:** Read-only Uniswap V3 quote/depth modules and Aave rate reads exist, but no successful fork execution or target-chain integration check completed. The Camelot adapter is disabled. Backtesting, simulated trade traces, and profitability claims remain unavailable. **Validated liquidity depth, gas/cost, slippage, and expected-return estimates are unknown; no estimates are claimed here.**
 4. **Chain configuration:** The ignored local `.env` contains conflicting `CHAIN_ID` entries. The read-only preflight confirmed the effective selection is Arbitrum Sepolia (`421614`), while the intended live chain is Arbitrum One (`42161`). `.env` remains untouched. Resolve chain selection and verify dedicated read, simulation, and private-submission RPCs before any production review.
-5. **Security assurance:** Neither Daybreak nor npm advisory scanning completed. Independent smart-contract audit, threat review, testnet soak, staging/failover validation, and multisig governance approval remain outstanding. The architecture page now leaves all release gates pending.
+5. **Security assurance:** The production dependency audit is clean. The full development dependency tree still has 18 advisories tied to the Hardhat/TypeChain/Mocha toolchain, and Daybreak scanning did not launch. Independent smart-contract audit, threat review, testnet soak, staging/failover validation, and multisig governance approval remain outstanding. The architecture page now leaves all release gates pending.
 6. **Deployment evidence:** No production deployment or smoke test was performed. The production deploy chain now requires explicit `DEPLOY_CHAIN_ID`, `AEGIS_CONFIRM_DEPLOYMENT=true`, and a second confirmation for mainnet. Keep it blocked until the above gates pass and a separately reviewed release plan is approved.
 
 ## Release outcome
